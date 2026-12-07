@@ -85,9 +85,10 @@
   .panel{background:var(--panel);border:2px solid var(--edge)}
   .ph{background:var(--hdr);color:#06223a;font-weight:700;font-size:12px;text-align:center;padding:3px 6px;border-bottom:1px solid var(--edge);text-transform:uppercase;letter-spacing:.3px}
   .pb{padding:8px 10px}
-  .agreement-row{display:grid;grid-template-columns:78px 1fr;gap:8px;align-items:center;margin:4px 0}
-  .agreement-row label{font-family:var(--mono);font-size:12px;font-weight:700;color:#0a3a63}
-  .agreement-row select{width:100%}
+  #sectorsBody{display:grid;grid-template-columns:repeat(auto-fill,minmax(172px,1fr));gap:6px 10px;align-content:start}
+  .sec{font-family:var(--mono);font-size:clamp(15px,1.9vh,22px);font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:rgba(10,47,143,.35)}
+  .sec.on{color:var(--green)}
+  #sectorsBody.stale .sec{opacity:.5}
   .side .panel:last-child{flex:1;display:flex;flex-direction:column}
   .side .panel:last-child .pb{flex:1;display:flex}
   textarea#notes{width:100%;min-height:96px;resize:none;flex:1;font-family:var(--mono);font-size:12px}
@@ -159,8 +160,8 @@
 
     <div class="side">
       <div class="panel">
-        <div class="ph" id="arrHead">Arrangements</div>
-        <div class="pb" id="agreementsBody"></div>
+        <div class="ph" id="secHead">Active Sectors</div>
+        <div class="pb" id="sectorsBody"></div>
       </div>
       <div class="panel">
         <div class="ph">Notes</div>
@@ -206,10 +207,10 @@
     </div>
 
     <div class="col full">
-      <h4>Arrangement options (all areas)</h4>
+      <h4>Active sectors (selected area)</h4>
       <div class="box">
-        <input type="text" id="optInput" style="width:100%" placeholder="comma separated, e.g. NOLGO, DH612, DH257">
-        <div class="hint">“--” (none) is always first. Press Enter or leave the field to save.</div>
+        <input type="text" id="secInput" style="width:100%" placeholder="VATSIM callsigns, e.g. EDWW_W_CTR, EDWW_N_CTR, EDWW_E_CTR" autocomplete="off" spellcheck="false">
+        <div class="hint">Comma or space separated. Matched against online VATSIM controller callsigns (use * as a wildcard, e.g. EDWW_*_CTR). Press Enter or leave the field to save.</div>
       </div>
     </div>
 
@@ -238,21 +239,20 @@
   const REFRESH_MS = 60000;          // fixed: METAR + ATIS are checked once per minute
 
   /* ------------------------------------------------------------------ */
-  /* Config: areas (tabs), airports per area, arrangement options        */
+  /* Config: areas (tabs), airports + active sectors per area             */
   /* ------------------------------------------------------------------ */
   const LS_KEY = "metarBoard.config.v1";
-  const DEFAULT_OPTIONS = ["--","NOLGO","DH612","DH257"];
+  const SECTOR_RE = /^[A-Z0-9_*]{2,24}$/;
   const ICAO_RE = /^[A-Z0-9]{4}$/;
 
   function defaultConfig(){
     return {
       version: 1,
       active: "EBG_NORD",
-      agreementOptions: [...DEFAULT_OPTIONS],
       areas: [
-        { id:"EBG_NORD",  name:"EBG NORD",  stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","ETNS","ETNH","ETMN","ETNT"] },
-        { id:"EBG_SUED",  name:"EBG SUED",  stations:["EDDV","EDVE","EDVK","EDDW","EDDG","EDDP","ETNW","ETHB","ETHC","ETSH"] },
-        { id:"EDWW_WEST", name:"EDWW WEST", stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","EDVE","EDVK","EDDP"] },
+        { id:"EBG_NORD",  name:"EBG NORD",  stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","ETNS","ETNH","ETMN","ETNT"], sectors:[] },
+        { id:"EBG_SUED",  name:"EBG SUED",  stations:["EDDV","EDVE","EDVK","EDDW","EDDG","EDDP","ETNW","ETHB","ETHC","ETSH"], sectors:[] },
+        { id:"EDWW_WEST", name:"EDWW WEST", stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","EDVE","EDVK","EDDP"], sectors:[] },
       ],
     };
   }
@@ -275,19 +275,14 @@
       const name = String(a.name || "").trim().slice(0, 24) || id;
       const stations = uniq((Array.isArray(a.stations) ? a.stations : [])
         .map(s => String(s).toUpperCase().trim()).filter(s => ICAO_RE.test(s)));
-      areas.push({ id, name, stations });
+      const sectors = uniq((Array.isArray(a.sectors) ? a.sectors : [])
+        .map(s => String(s).toUpperCase().trim()).filter(s => SECTOR_RE.test(s))).slice(0, 40);
+      areas.push({ id, name, stations, sectors });
     }
     if (!areas.length) return null;
 
-    let opts = Array.isArray(raw.agreementOptions)
-      ? uniq(raw.agreementOptions.map(s => String(s).trim()).filter(Boolean)).slice(0, 30)
-      : [];
-    opts = opts.filter(o => o !== "--");
-    if (!opts.length && !Array.isArray(raw.agreementOptions)) opts = DEFAULT_OPTIONS.filter(o => o !== "--");
-    opts = ["--", ...opts];
-
     const active = areas.some(a => a.id === raw.active) ? raw.active : areas[0].id;
-    return { version: 1, active, agreementOptions: opts, areas };
+    return { version: 1, active, areas };
   }
 
   function loadConfig(){
@@ -314,7 +309,6 @@
   const $ = (id) => document.getElementById(id);
   const listEl = $("list");
   const tabsEl = $("tabs");
-  const agreementsBody = $("agreementsBody");
   const refreshBtn = $("refreshBtn");
   const statusText = $("statusText");
   const errorBox = $("errorBox");
@@ -846,6 +840,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (!STATIONS.length){ setStatus("EMPTY"); return; }
     pollMetars(force);
     refreshAtis(force);
+    refreshSectors(force);
   }
 
   // a light tick every 10 s checks whether 60 s have passed; nothing is fetched while the tab is hidden
@@ -853,6 +848,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (document.hidden) return;
     pollMetars(false);
     if (Date.now() - lastAtis >= REFRESH_MS) refreshAtis(true);
+    if (Date.now() - sec.last >= REFRESH_MS) refreshSectors(true);
   }
   function startTimer(){
     if (!state.timer) state.timer = setInterval(tick, 10000);
@@ -860,42 +856,63 @@ function extractRunwaysFromAtis(textLinesOrString) {
   // coming back to the tab: catch up at once if the data is older than 60 s
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 
-  /* ---- arrangements (per area + airport, same storage keys as before) ---- */
-  function agreementKey(areaId, station){ return `agreement_${areaId}_${station}`; }
+  /* ---- active sectors: VATSIM controller callsigns, online = green, offline = grey ---- */
+  const SEC_URL = "https://data.vatsim.net/v3/vatsim-data.json";
+  const sec = { online: new Set(), ok: false, fails: 0, last: 0, busy: false };
+  const secRegex = (id) => id.includes("*")
+    ? new RegExp("^" + id.replace(/[^A-Z0-9_*]/g, "").replace(/\*/g, "[A-Z0-9_]*") + "$")
+    : null;
+  const anySectors = () => config.areas.some(a => a.sectors.length);
+  const isSectorOnline = (id) => {
+    if (sec.online.has(id)) return true;
+    const re = secRegex(id);
+    if (!re) return false;
+    for (const cs of sec.online) if (re.test(cs)) return true;
+    return false;
+  };
 
-  function renderAgreements(){
+  function renderSectors(){
     const area = activeArea();
-    $("arrHead").textContent = `Arrangements ${area.name}`;
-    agreementsBody.innerHTML = "";
-    if (!STATIONS.length){
-      agreementsBody.innerHTML = '<div class="hint">No airports.</div>';
+    const body = $("sectorsBody");
+    body.innerHTML = "";
+    body.classList.toggle("stale", sec.fails >= 3);        // no fresh data for a few minutes
+    if (!area.sectors.length){
+      body.style.display = "block";
+      body.innerHTML = '<div class="hint" style="margin:0">No sectors defined. Open ⚙ AREAS to add some.</div>';
       return;
     }
-    for (const s of STATIONS){
-      const row = document.createElement("div");
-      row.className = "agreement-row";
+    body.style.display = "";
+    for (const id of area.sectors){
+      const d = document.createElement("div");
+      d.className = "sec" + (sec.ok && isSectorOnline(id) ? " on" : "");
+      d.textContent = id;
+      d.title = d.classList.contains("on") ? `${id} — online` : `${id} — offline`;
+      body.appendChild(d);
+    }
+  }
 
-      const label = document.createElement("label");
-      label.textContent = `${s} INB`;
-
-      const select = document.createElement("select");
-      for (const opt of config.agreementOptions){
-        const o = document.createElement("option");
-        o.value = opt; o.textContent = opt;
-        select.appendChild(o);
+  async function refreshSectors(force){
+    if (!anySectors() || sec.busy) return;
+    if (!force && Date.now() - sec.last < 30000) return;
+    sec.busy = true; sec.last = Date.now();
+    try{
+      let data = null;
+      try{
+        data = await fetchJson(SEC_URL, { cache: "no-store" }, 2);
+        if (!Array.isArray(data?.controllers)) throw new Error("shape");
+      } catch {
+        data = await fetchJson(`${API_BASE}/vatsim?_=${Date.now()}`, { cache: "no-store" }, 1).catch(() => null);
       }
-
-      const key = agreementKey(area.id, s);
-      let saved = "--";
-      try { saved = localStorage.getItem(key) || "--"; } catch {}
-      select.value = config.agreementOptions.includes(saved) ? saved : "--";
-      select.addEventListener("change", () => {
-        try { localStorage.setItem(key, select.value); } catch {}
-      });
-
-      row.appendChild(label);
-      row.appendChild(select);
-      agreementsBody.appendChild(row);
+      if (Array.isArray(data?.controllers)){
+        // observers (facility 0) are not controlling anything
+        sec.online = new Set(data.controllers
+          .filter(c => Number(c?.facility) > 0)
+          .map(c => String(c?.callsign || "").toUpperCase().trim()).filter(Boolean));
+        sec.ok = true; sec.fails = 0;
+      } else sec.fails++;
+    } finally {
+      sec.busy = false;
+      renderSectors();
     }
   }
 
@@ -939,7 +956,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     document.title = `METAR Board — ${a.name}`;
     renderTabs();
     ensureRows();
-    renderAgreements();
+    renderSectors();
     renderNotes();
     // paint cached data right away (dimmed if old); the refresh below replaces it
     for (const s of STATIONS){
@@ -975,7 +992,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
   function createArea(copyFrom){
     let n = config.areas.length + 1;
     let name = copyFrom ? `${copyFrom.name} COPY`.slice(0, 24) : `AREA ${n}`;
-    const a = { id: newId(), name, stations: copyFrom ? [...copyFrom.stations] : [] };
+    const a = { id: newId(), name, stations: copyFrom ? [...copyFrom.stations] : [], sectors: copyFrom ? [...copyFrom.sectors] : [] };
     config.areas.push(a);
     config.active = a.id;
     saveConfig();
@@ -1054,7 +1071,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
       sl.appendChild(line);
     });
 
-    $("optInput").value = config.agreementOptions.filter(o => o !== "--").join(", ");
+    $("secInput").value = a.sectors.join(", ");
   }
 
   $("areasBtn").addEventListener("click", () => openSettings());
@@ -1108,7 +1125,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (a.id === config.active){
       $("areaTitle").textContent = a.name;
       document.title = `METAR Board — ${a.name}`;
-      $("arrHead").textContent = `Arrangements ${a.name}`;
     }
     // keep the area list label in sync without re-rendering (would steal focus)
     const sel = document.querySelector("#areaList .arealine.sel .nm");
@@ -1140,16 +1156,18 @@ function extractRunwaysFromAtis(textLinesOrString) {
   $("stAddBtn").addEventListener("click", addStations);
   $("stAdd").addEventListener("keydown", (e) => { if (e.key === "Enter"){ e.preventDefault(); addStations(); } });
 
-  function saveOptions(){
-    const raw = $("optInput").value.split(",").map(s => s.trim()).filter(Boolean);
-    const opts = uniq(raw.filter(o => o !== "--")).slice(0, 30);
-    config.agreementOptions = ["--", ...opts];
+  function saveSectors(){
+    const a = editArea();
+    const had = anySectors();
+    a.sectors = uniq(String($("secInput").value).toUpperCase().split(/[^A-Z0-9_*]+/).filter(t => SECTOR_RE.test(t))).slice(0, 40);
     saveConfig();
-    renderAgreements();
-    $("optInput").value = opts.join(", ");
+    $("secInput").value = a.sectors.join(", ");
+    if (a.id === config.active) renderSectors();
+    if (!had && anySectors()) refreshSectors(true);
+    else if (a.id === config.active && anySectors() && !sec.ok) refreshSectors(true);
   }
-  $("optInput").addEventListener("change", saveOptions);
-  $("optInput").addEventListener("keydown", (e) => { if (e.key === "Enter"){ e.preventDefault(); saveOptions(); } });
+  $("secInput").addEventListener("change", saveSectors);
+  $("secInput").addEventListener("keydown", (e) => { if (e.key === "Enter"){ e.preventDefault(); saveSectors(); } });
 
   $("exportBtn").addEventListener("click", async () => {
     const box = $("ioBox"), m = $("ioMsg");
