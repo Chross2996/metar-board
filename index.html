@@ -3,324 +3,333 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>METAR SUED Board</title>
+<title>METAR Board</title>
 <style>
   :root{
-    color-scheme: dark;
-    --bg:#062a8a;
-    --panel:#041f66;
-    --panel2:#0733a5;
-    --line:#b9d3ff;
-    --text:#eaf2ff;
-    --cyan:#80d7ff;
-    --yellow:#ffe26b;
-    --red:#ff5c5c;
-    --green:#3dff9a;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono","Courier New", monospace;
-    --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+    --frame:#9aa8b0;
+    --bar:#2f8fc0;
+    --bar-dark:#0c7ab5;
+    --panel:#b9d8e5;
+    --list:#c6e2ee;
+    --line:#3f6a85;
+    --edge:#4a6f88;
+    --ink:#08233a;
+    --navy:#0a2f8f;
+    --green:#17894a;
+    --hdr:#5f9fd0;
+    --red:#d11a1a;
+    --amber:#ffb000;
+    --tab:#8dbbde;
+    --tab-on:#0a9a50;
+    --sans: Arial, Helvetica, "Liberation Sans", sans-serif;
+    --mono: "Lucida Console", Consolas, "Liberation Mono", "Courier New", monospace;
   }
-
   *{box-sizing:border-box}
-  body{
-    margin:0;
-    padding:18px;
-    background: linear-gradient(180deg,#041a55 0%,#031445 55%,#020f36 100%);
-    color:var(--text);
-    font-family:var(--sans);
-  }
+  body{margin:0;padding:14px;background:linear-gradient(180deg,#a7b4bb,#8997a0);color:var(--ink);font-family:var(--sans)}
 
-  .frame{
-    border: 2px solid var(--line);
-    background: rgba(0,0,0,.06);
-    box-shadow: 0 16px 60px rgba(0,0,0,.35);
-  }
+  .screen{max-width:1560px;margin:0 auto;border:3px solid var(--edge);background:var(--panel);box-shadow:0 14px 50px rgba(0,0,0,.35)}
 
-  .topbar{
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:10px;
-    padding:10px 12px;
-    border-bottom: 2px solid var(--line);
-    background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.02));
-  }
+  /* title + toolbar */
+  .titlebar{display:flex;justify-content:space-between;align-items:center;padding:3px 10px;background:linear-gradient(#3b9ad0,#1f74a8);color:#fff;font-size:12px;font-weight:700;letter-spacing:.3px}
+  .toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 8px;background:var(--bar);border-bottom:2px solid var(--edge)}
+  .toolbar .sp{flex:1}
+  .btn,select,input[type=text],textarea{font-family:var(--sans);font-size:12px;color:var(--ink)}
+  .btn{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;font-weight:700;letter-spacing:.3px;text-decoration:none;cursor:pointer;user-select:none;
+       background:linear-gradient(#f0f6f9,#b7c9d3);border:1px solid #5f7d8f;border-bottom-color:#3d5666;border-right-color:#3d5666;border-radius:2px}
+  .btn:hover{background:linear-gradient(#fff,#c8d9e2)}
+  .btn:active{background:linear-gradient(#aebfca,#d3e1e8)}
+  .btn:disabled{opacity:.55;cursor:not-allowed}
+  .btn.danger{background:linear-gradient(#ffe0e0,#e9a4a4);border-color:#8a3a3a}
+  .btn.sm{padding:2px 7px;font-size:11px}
+  select,input[type=text],textarea{background:#f4fbff;border:1px solid #5f8fb0;padding:4px 6px;border-radius:2px;outline:none}
+  select:focus,input[type=text]:focus,textarea:focus{border-color:#0a5fb5;box-shadow:0 0 0 1px #0a5fb5}
+  .pill{display:inline-flex;gap:6px;align-items:center;padding:4px 9px;background:#e8f4fa;border:1px solid #5f7d8f;border-radius:2px;font-family:var(--mono);font-size:12px;font-weight:700}
+  .pill b.ok{color:#0b7d3e} .pill b.err{color:var(--red)} .pill b.busy{color:#b36b00}
+  label.chk{display:inline-flex;gap:5px;align-items:center;user-select:none;font-weight:700;font-size:12px;background:linear-gradient(#f0f6f9,#b7c9d3);border:1px solid #5f7d8f;padding:4px 8px;border-radius:2px}
 
-  .title{
-    font-family:var(--mono);
-    font-weight:700;
-    letter-spacing:.8px;
-    font-size:18px;
-    color:var(--yellow);
-    text-transform:uppercase;
-  }
+  /* tabs */
+  .tabs{display:flex;flex-wrap:wrap;gap:3px;padding:4px 6px 0;background:#a4c3d3;border-bottom:3px solid var(--tab-on)}
+  .tab{font-family:var(--sans);font-size:11px;font-weight:700;letter-spacing:.3px;color:var(--ink);padding:4px 14px;cursor:pointer;
+       background:linear-gradient(#b5d5ea,var(--tab));border:1px solid #4d7899;border-bottom:0;border-radius:3px 3px 0 0}
+  .tab:hover{background:linear-gradient(#cfe5f4,#9cc6e4)}
+  .tab.active{background:linear-gradient(#18b866,var(--tab-on));color:#fff;border-color:#066b36}
+  .tab.add{padding:4px 10px;background:linear-gradient(#e5eef3,#b7c9d3)}
 
-  .rightInfo{
-    display:flex;
-    gap:10px;
-    flex-wrap:wrap;
-    align-items:center;
-    justify-content:flex-end;
-    font-family:var(--mono);
-    font-size:12px;
-    color:var(--cyan);
-  }
+  /* attention box (errors) */
+  .attn{display:none;margin:6px 8px 0;padding:6px 10px;background:#fff1f1;border:2px solid var(--red);color:#7a0d0d;font-family:var(--mono);font-size:12px;white-space:pre-wrap}
+  .attn b{color:#fff;background:var(--red);padding:1px 6px;margin-right:8px}
 
-  .pill{
-    border: 1px solid var(--line);
-    padding:6px 8px;
-    border-radius:3px;
-    background: rgba(0,0,0,.10);
-    white-space:nowrap;
-  }
+  /* layout */
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:8px;padding:8px}
+  .list{background:var(--list);border:2px solid var(--edge);min-height:200px}
+  .row{display:grid;grid-template-columns:118px 38px 86px minmax(0,1fr) 54px;column-gap:8px;align-items:start;padding:7px 10px;border-bottom:1px solid var(--line);min-height:78px}
+  .row:last-child{border-bottom:0}
+  .icao{font-size:27px;line-height:1.05;color:#000;letter-spacing:.5px}
+  .rwy{margin-top:5px;font-size:25px;line-height:1.05;color:var(--navy);white-space:nowrap}
+  .c-atis{font-size:27px;font-weight:700;color:var(--navy);text-align:center;line-height:1.05}
+  .atisoff{color:rgba(10,47,143,.35);font-weight:400}
+  .qnh{font-size:27px;font-weight:700;color:var(--green);line-height:1.05;letter-spacing:.5px}
+  .wind{margin-top:5px;font-size:11px;font-family:var(--mono);color:#244a63;white-space:nowrap}
+  .metar{font-family:var(--mono);font-size:12px;line-height:1.45;color:#0b1d2b;white-space:pre-wrap;word-break:break-word}
+  .metar .tag{color:var(--red);font-weight:700}
+  .metar.changed{background:#fff3a8;outline:1px solid #d9b800}
+  .lvo{display:none;font-size:12px;font-weight:700;padding:2px 6px;background:var(--amber);color:#3a2400;border:1px solid #8a6000;border-radius:2px;text-align:center}
+  .lvo.on{display:inline-block}
+  .empty{padding:24px;text-align:center;color:#244a63;font-size:13px}
 
-  .controls{
-    display:flex;
-    gap:8px;
-    align-items:center;
-    flex-wrap:wrap;
-  }
+  .side{display:flex;flex-direction:column;gap:8px}
+  .panel{background:var(--panel);border:2px solid var(--edge)}
+  .ph{background:var(--hdr);color:#06223a;font-weight:700;font-size:12px;text-align:center;padding:3px 6px;border-bottom:1px solid var(--edge);text-transform:uppercase;letter-spacing:.3px}
+  .pb{padding:8px 10px}
+  .agreement-row{display:grid;grid-template-columns:78px 1fr;gap:8px;align-items:center;margin:4px 0}
+  .agreement-row label{font-family:var(--mono);font-size:12px;font-weight:700;color:#0a3a63}
+  .agreement-row select{width:100%}
+  textarea#notes{width:100%;min-height:96px;resize:vertical;font-family:var(--mono);font-size:12px}
+  .hint{font-size:11px;color:#244a63;margin-top:6px}
 
-  select, button, input[type="checkbox"]{
-    font-family:var(--mono);
-    font-size:12px;
-  }
-  select, button{
-    border:1px solid var(--line);
-    background: rgba(0,0,0,.10);
-    color:var(--text);
-    padding:6px 8px;
-    border-radius:3px;
-    outline:none;
-  }
-  button:hover{ background: rgba(255,255,255,.08); cursor:pointer; }
-  button:disabled{ opacity:.55; cursor:not-allowed; }
-  label{
-    display:inline-flex;
-    gap:6px;
-    align-items:center;
-    user-select:none;
-  }
+  .foot{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:6px 10px;background:var(--bar-dark);color:#e8f6ff;font-family:var(--mono);font-size:11px;border-top:2px solid var(--edge)}
+  .foot span{color:#fff}
 
-  .error{
-    display:none;
-    padding:10px 12px;
-    border-bottom: 2px solid var(--line);
-    background: rgba(255,92,92,.10);
-    color: var(--text);
-    font-family: var(--mono);
-    font-size: 12px;
-    white-space: pre-wrap;
+  /* settings dialog */
+  dialog#settings{width:min(780px,96vw);max-height:92vh;padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
+  dialog#settings::backdrop{background:rgba(0,30,60,.55)}
+  .dh{display:flex;justify-content:space-between;align-items:center;padding:5px 10px;background:linear-gradient(#3b9ad0,#1f74a8);color:#fff;font-weight:700;font-size:13px}
+  .db{padding:10px;display:grid;grid-template-columns:230px minmax(0,1fr);gap:12px;overflow:auto;max-height:calc(92vh - 96px)}
+  .col h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:#0a3a63}
+  .box{background:var(--list);border:1px solid var(--edge);padding:6px}
+  .arealine{display:flex;gap:4px;align-items:center;margin:3px 0}
+  .arealine .nm{flex:1;text-align:left;font-weight:700}
+  .arealine.sel .nm{background:linear-gradient(#18b866,var(--tab-on));color:#fff;border-color:#066b36}
+  .stline{display:grid;grid-template-columns:1fr auto auto auto;gap:4px;align-items:center;margin:3px 0;padding:2px 4px;background:#e8f4fa;border:1px solid #8fb0c3}
+  .stline span{font-family:var(--mono);font-weight:700;font-size:14px;letter-spacing:1px}
+  .addrow{display:flex;gap:6px;margin-top:8px}
+  .addrow input{flex:1;font-family:var(--mono);text-transform:uppercase}
+  .row2{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .msg{font-size:11px;min-height:15px;margin-top:4px;color:#7a0d0d}
+  .msg.okm{color:#0b6b34}
+  .df{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;border-top:2px solid var(--edge);background:#a4c3d3;font-size:11px}
+  #ioBox{width:100%;min-height:90px;font-family:var(--mono);font-size:11px;margin-top:6px}
+  .full{grid-column:1 / -1}
+
+  @media (max-width: 980px){
+    .layout{grid-template-columns:1fr}
+    .db{grid-template-columns:1fr}
   }
-
-  .board{
-    width:100%;
-    border-collapse: collapse;
-    table-layout: fixed;
-    font-family: var(--mono);
-    font-size: 13px;
+  @media (max-width: 640px){
+    body{padding:6px}
+    .row{grid-template-columns:96px 30px 74px minmax(0,1fr);row-gap:4px}
+    .c-met{grid-column:1 / -1}
+    .c-lvo{position:absolute}
+    .row{position:relative}
+    .c-lvo{right:10px;top:7px}
+    .icao,.c-atis,.qnh{font-size:23px}
+    .rwy{font-size:21px}
   }
-  .board th, .board td{
-    border-bottom: 1px solid rgba(185,211,255,.55);
-    padding: 8px 10px;
-    vertical-align: top;
-  }
-  .board thead th{
-    border-bottom: 2px solid var(--line);
-    background: rgba(0,0,0,.12);
-    color: var(--cyan);
-    font-weight: 700;
-    letter-spacing: .4px;
-    text-transform: uppercase;
-    font-size: 12px;
-  }
-
-  .col-sta{ width: 90px; }
-  .col-atis{ width: 95px; font-weight: 500; font-size: 20px; letter-spacing: 0.4px; text-align:center; }
-  .col-rwy{ width: 120px; font-weight: 500; font-size: 16px; letter-spacing: 0.5px; white-space: nowrap; }
-  .col-qnh{ width: 92px; font-weight: 500; font-size: 16px; letter-spacing: 0.5px; }
-  .col-wind{ width: 140px; font-weight: 500; font-size: 16px; letter-spacing: 0.6px; }
-  .col-vis{ width: 90px; font-weight: 900; font-size: 16px; letter-spacing: 0.5px; }
-  .col-met{ width: auto; }
-
-  .atisactive{ color: var(--text); font-weight: 500; }
-  .atisoff{ color: rgba(234,242,255,.55); font-weight: 500; }
-
-  .sta{
-    color: var(--cyan);
-    font-weight: 900;
-    font-size: 16px;
-    letter-spacing: 1.2px;
-    line-height: 1.1;
-  }
-
-  .muted{ color: rgba(234,242,255,.75); }
-  .metar{
-    white-space: pre-wrap;
-    word-break: break-word;
-    line-height: 1.25;
-    font-size: 16px;
-  }
-  .changed{ color: var(--red); }
-  .new{ color: var(--green); }
-
-  .lvo{
-    color: var(--yellow);
-    font-weight: 900;
-  }
-
-  .foot{
-    padding:10px 12px;
-    border-top: 2px solid var(--line);
-    display:flex;
-    gap:10px;
-    flex-wrap:wrap;
-    justify-content:space-between;
-    align-items:center;
-    background: rgba(0,0,0,.10);
-    font-family:var(--mono);
-    font-size:12px;
-    color: rgba(234,242,255,.78);
-  }
-
-.agreements{border-top:2px solid var(--line);padding:12px;background:rgba(0,0,0,.08)}
-.agreements h3{margin:0 0 10px;color:var(--yellow);font-family:var(--mono)}
-.agreement-row{display:flex;align-items:center;gap:10px;margin:6px 0}
-.agreement-row label{width:110px;font-family:var(--mono);font-weight:700;color:var(--cyan)}
-.agreement-row select{min-width:180px}
-
 </style>
 </head>
 <body>
 
-<div class="frame">
-  <div class="topbar">
-    <div>
-      <div class="title">METAR and AD-Info — EBG NORD</div>
-      <div class="muted" style="font-family:var(--mono); font-size:12px; margin-top:2px;">
-        ATC-style board • auto-refresh
+<div class="screen">
+  <div class="titlebar"><span>METAR and AD-Info</span><span id="areaTitle"></span></div>
+
+  <div class="toolbar">
+    <a class="btn" id="chartsBtn" href="charts.html">CHARTS</a>
+    <button class="btn" id="refreshBtn">REFRESH</button>
+    <label class="chk"><input type="checkbox" id="autoToggle" checked /> AUTO</label>
+    <select id="refreshSelect" title="Refresh interval">
+      <option value="30">30s</option>
+      <option value="60" selected>60s</option>
+      <option value="120">2m</option>
+      <option value="300">5m</option>
+    </select>
+    <span class="sp"></span>
+    <span class="pill" id="statusPill">STATUS: <b id="statusText" class="ok">IDLE</b></span>
+    <span class="pill">UTC: <span id="utcClock">--:--:--</span></span>
+    <button class="btn" id="areasBtn" title="Edit areas and airports">⚙ AREAS</button>
+  </div>
+
+  <div class="tabs" id="tabs"></div>
+  <div class="attn" id="errorBox"></div>
+
+  <div class="layout">
+    <div class="list" id="list"></div>
+
+    <div class="side">
+      <div class="panel">
+        <div class="ph" id="arrHead">Arrangements</div>
+        <div class="pb" id="agreementsBody"></div>
       </div>
-    </div>
-
-    <div class="rightInfo">
-      <div class="pill" id="statusPill">STATUS: <span id="statusText">IDLE</span></div>
-      <div class="pill" id="timePill">UTC: <span id="utcClock">--:--:--</span></div>
-      <div class="controls">
-        <select id="presetSelect" class="pill" title="Station set">
-          <option value="EBG_NORD" selected>EBG NORD</option>
-          <option value="EBG_SUED">EBG SUED</option>
-          <option value="EDWW_WEST">EDWW WEST</option>
-        </select>
-
-        <label class="pill">
-          <input type="checkbox" id="autoToggle" checked />
-          AUTO
-        </label>
-
-        <select id="refreshSelect" class="pill" title="Refresh interval">
-          <option value="30">30s</option>
-          <option value="60" selected>60s</option>
-          <option value="120">2m</option>
-          <option value="300">5m</option>
-        </select>
-
-        <button id="refreshBtn" class="pill">REFRESH</button>
-        <button id="chartsBtn" class="pill" onclick="location.href='charts.html'">CHARTS</button>
+      <div class="panel">
+        <div class="ph">Notes</div>
+        <div class="pb">
+          <textarea id="notes" placeholder="Notes for this area (saved in this browser)"></textarea>
+        </div>
       </div>
     </div>
   </div>
 
-  <div class="error" id="errorBox"></div>
-
-  <table class="board">
-    <thead>
-      <tr>
-        <th class="col-sta">STN</th>
-        <th class="col-atis">ATIS</th>
-        <th class="col-rwy">RWY</th>
-        <th class="col-qnh">QNH</th>
-        <th class="col-wind">WIND</th>
-        <th class="col-vis">LVO</th>
-        <th class="col-met">METAR</th>
-      </tr>
-    </thead>
-    <tbody id="tbody"></tbody>
-  </table>
-
-  
-<div class="agreements">
-<h3>AGREEMENTS</h3>
-<div id="agreementsBody"></div>
-</div>
-
-<div class="foot">
-    <div>Source: METAR proxy → <span class="muted">metar-proxy.chrisgut96.workers.dev</span></div>
-    <div>Tip: hard refresh with <span class="muted">Ctrl+F5</span> after updating</div>
+  <div class="foot">
+    <div>Source: METAR proxy → <span>metar-proxy.chrisgut96.workers.dev</span></div>
+    <div>Tip: hard refresh with <span>Ctrl+F5</span> after updating</div>
   </div>
 </div>
+
+<dialog id="settings">
+  <div class="dh"><span>AREAS &amp; AIRPORTS</span><button class="btn sm" id="dClose">✕</button></div>
+  <div class="db">
+    <div class="col">
+      <h4>Areas (tabs)</h4>
+      <div class="box" id="areaList"></div>
+      <div class="row2">
+        <button class="btn sm" id="newArea">+ NEW AREA</button>
+        <button class="btn sm" id="dupArea">DUPLICATE</button>
+        <button class="btn sm danger" id="delArea">DELETE</button>
+      </div>
+    </div>
+
+    <div class="col">
+      <h4>Selected area</h4>
+      <div class="box">
+        <label style="font-size:11px;font-weight:700">NAME</label><br>
+        <input type="text" id="areaName" maxlength="24" style="width:100%;margin:2px 0 8px">
+        <div style="font-size:11px;font-weight:700;margin-bottom:2px">AIRPORTS (row order on the board)</div>
+        <div id="stList"></div>
+        <div class="addrow">
+          <input type="text" id="stAdd" placeholder="ICAO, e.g. EDDL EDDK EDDG" autocomplete="off" spellcheck="false">
+          <button class="btn" id="stAddBtn">ADD</button>
+        </div>
+        <div class="msg" id="stMsg"></div>
+      </div>
+    </div>
+
+    <div class="col full">
+      <h4>Arrangement options (all areas)</h4>
+      <div class="box">
+        <input type="text" id="optInput" style="width:100%" placeholder="comma separated, e.g. NOLGO, DH612, DH257">
+        <div class="hint">“--” (none) is always first. Press Enter or leave the field to save.</div>
+      </div>
+    </div>
+
+    <div class="col full">
+      <h4>Backup / move to another browser</h4>
+      <div class="box">
+        <div class="row2" style="margin-top:0">
+          <button class="btn sm" id="exportBtn">EXPORT</button>
+          <button class="btn sm" id="importBtn">IMPORT</button>
+          <button class="btn sm danger" id="resetBtn">RESET TO DEFAULTS</button>
+        </div>
+        <textarea id="ioBox" placeholder="Export fills this box with your areas as JSON. Paste JSON here and press IMPORT to load it." spellcheck="false"></textarea>
+        <div class="msg" id="ioMsg"></div>
+      </div>
+    </div>
+  </div>
+  <div class="df"><span>Changes are saved automatically in this browser.</span><button class="btn" id="dDone">DONE</button></div>
+</dialog>
 
 <script>
-  const STATION_PRESETS = {
-    EBG_NORD: ["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","ETNS","ETNH","ETMN","ETNT"],
-    EBG_SUED: ["EDDV","EDVE","EDVK","EDDW","EDDG","EDDP","ETNW","ETHB","ETHC","ETSH"],
-    EDWW_WEST: ["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","EDVE","EDVK","EDDP"],
-  };
-
-  let STATIONS = [...STATION_PRESETS.EBG_NORD];
   const API_BASE = "https://metar-proxy.chrisgut96.workers.dev";
 
-  const AGREEMENT_OPTIONS = ["--","NOLGO","DH612","DH257"];
-  const agreementsBody = document.getElementById("agreementsBody");
+  /* ------------------------------------------------------------------ */
+  /* Config: areas (tabs), airports per area, arrangement options        */
+  /* ------------------------------------------------------------------ */
+  const LS_KEY = "metarBoard.config.v1";
+  const DEFAULT_OPTIONS = ["--","NOLGO","DH612","DH257"];
+  const ICAO_RE = /^[A-Z0-9]{4}$/;
 
-  function agreementKey(preset, station){
-    return `agreement_${preset}_${station}`;
+  function defaultConfig(){
+    return {
+      version: 1,
+      active: "EBG_NORD",
+      agreementOptions: [...DEFAULT_OPTIONS],
+      areas: [
+        { id:"EBG_NORD",  name:"EBG NORD",  stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","ETNS","ETNH","ETMN","ETNT"] },
+        { id:"EBG_SUED",  name:"EBG SUED",  stations:["EDDV","EDVE","EDVK","EDDW","EDDG","EDDP","ETNW","ETHB","ETHC","ETSH"] },
+        { id:"EDWW_WEST", name:"EDWW WEST", stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","EDVE","EDVK","EDDP"] },
+      ],
+    };
   }
 
-  function renderAgreements(preset, stations){
-    agreementsBody.innerHTML = "";
-    for (const s of stations){
-      const row = document.createElement("div");
-      row.className = "agreement-row";
+  const uniq = (a) => [...new Set(a)];
+  function newId(){ return "AREA_" + Date.now().toString(36) + Math.random().toString(36).slice(2,5); }
+  function parseIcaoTokens(text){
+    return String(text || "").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  }
 
-      const label = document.createElement("label");
-      label.textContent = `${s} INB`;
-
-      const select = document.createElement("select");
-      for (const opt of AGREEMENT_OPTIONS){
-        const o = document.createElement("option");
-        o.value = opt;
-        o.textContent = opt;
-        select.appendChild(o);
-      }
-
-      const key = agreementKey(preset, s);
-      select.value = localStorage.getItem(key) || AGREEMENT_OPTIONS[0];
-      select.addEventListener("change", () => {
-        localStorage.setItem(key, select.value);
-      });
-
-      row.appendChild(label);
-      row.appendChild(select);
-      agreementsBody.appendChild(row);
+  function sanitizeConfig(raw){
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.areas)) return null;
+    const ids = new Set();
+    const areas = [];
+    for (const a of raw.areas){
+      if (!a || typeof a !== "object") continue;
+      let id = String(a.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
+      while (!id || ids.has(id)) id = newId();
+      ids.add(id);
+      const name = String(a.name || "").trim().slice(0, 24) || id;
+      const stations = uniq((Array.isArray(a.stations) ? a.stations : [])
+        .map(s => String(s).toUpperCase().trim()).filter(s => ICAO_RE.test(s)));
+      areas.push({ id, name, stations });
     }
+    if (!areas.length) return null;
+
+    let opts = Array.isArray(raw.agreementOptions)
+      ? uniq(raw.agreementOptions.map(s => String(s).trim()).filter(Boolean)).slice(0, 30)
+      : [];
+    opts = opts.filter(o => o !== "--");
+    if (!opts.length && !Array.isArray(raw.agreementOptions)) opts = DEFAULT_OPTIONS.filter(o => o !== "--");
+    opts = ["--", ...opts];
+
+    const active = areas.some(a => a.id === raw.active) ? raw.active : areas[0].id;
+    return { version: 1, active, agreementOptions: opts, areas };
   }
 
-  const presetSelect = document.getElementById("presetSelect");
-  const refreshBtn = document.getElementById("refreshBtn");
-  const autoToggle = document.getElementById("autoToggle");
-  const refreshSelect = document.getElementById("refreshSelect");
-  const statusText = document.getElementById("statusText");
-  const errorBox = document.getElementById("errorBox");
-  const tbody = document.getElementById("tbody");
+  function loadConfig(){
+    let cfg = null;
+    try { cfg = sanitizeConfig(JSON.parse(localStorage.getItem(LS_KEY))); } catch {}
+    if (!cfg){
+      cfg = defaultConfig();
+      try {
+        const legacy = localStorage.getItem("preset");   // old board stored its selected set here
+        if (legacy && cfg.areas.some(a => a.id === legacy)) cfg.active = legacy;
+      } catch {}
+    }
+    return cfg;
+  }
+  function saveConfig(){ try { localStorage.setItem(LS_KEY, JSON.stringify(config)); } catch {} }
+
+  let config = loadConfig();
+  const activeArea = () => config.areas.find(a => a.id === config.active) || config.areas[0];
+
+  /* ------------------------------------------------------------------ */
+  /* Board                                                               */
+  /* ------------------------------------------------------------------ */
+  let STATIONS = [];
+  const $ = (id) => document.getElementById(id);
+  const listEl = $("list");
+  const tabsEl = $("tabs");
+  const agreementsBody = $("agreementsBody");
+  const refreshBtn = $("refreshBtn");
+  const autoToggle = $("autoToggle");
+  const refreshSelect = $("refreshSelect");
+  const statusText = $("statusText");
+  const errorBox = $("errorBox");
 
   const state = {
     timer: null,
     lastRaw: new Map(),
+    items: new Map(),
+    atis: new Map(),     // icao -> ATIS letter (only active ATIS)
   };
 
-  function setStatus(txt){ statusText.textContent = txt; }
+  function setStatus(txt){
+    statusText.textContent = txt;
+    statusText.className = txt === "OK" ? "ok" : (txt === "ERR" ? "err" : "busy");
+  }
   function showError(msg){
     errorBox.style.display = "block";
-    errorBox.textContent = msg;
+    errorBox.innerHTML = "";
+    const b = document.createElement("b"); b.textContent = "ATTN:";
+    errorBox.appendChild(b);
+    errorBox.appendChild(document.createTextNode(msg));
   }
   function clearError(){
     errorBox.style.display = "none";
@@ -330,8 +339,7 @@
   function pad2(n){ return String(n).padStart(2,"0"); }
   function setUtcClock(){
     const d = new Date();
-    const s = `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
-    document.getElementById("utcClock").textContent = s;
+    $("utcClock").textContent = `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
   }
   setInterval(setUtcClock, 500);
   setUtcClock();
@@ -518,62 +526,78 @@ function extractRunwaysFromAtis(textLinesOrString) {
     return `${pad2(d.getUTCDate())}${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}Z`;
   }
 
+  /* ---- rows ---- */
   function mkRow(station){
-    const tr = document.createElement("tr");
-    tr.id = `row_${station}`;
-    tr.innerHTML = `
-      <td class="col-sta">
-        <div class="sta">${station}</div>
-        <div class="muted" id="obs_${station}" style="margin-top:3px;font-size:11px;">--Z</div>
-      </td>
-
-      <td class="col-atis" id="atis_${station}">
-        <span class="atisoff">--</span>
-      </td>
-
-      <td class="col-rwy" id="rwy_${station}">RWY --</td>
-      <td class="col-qnh" id="qnh_${station}">--</td>
-      <td class="col-wind" id="wind_${station}">----</td>
-      <td class="col-vis" id="vis_${station}">--</td>
-      <td class="col-met"><div class="metar" id="metar_${station}">Loading…</div></td>
-    `;
-    return tr;
+    const row = document.createElement("div");
+    row.className = "row";
+    row.id = `row_${station}`;
+    row.innerHTML = `
+      <div class="c-icao"><div class="icao">${station}</div><div class="rwy" id="rwy_${station}">--</div></div>
+      <div class="c-atis" id="atis_${station}"><span class="atisoff">-</span></div>
+      <div class="c-qnh"><div class="qnh" id="qnh_${station}">--</div><div class="wind" id="wind_${station}">----</div></div>
+      <div class="c-met"><div class="metar" id="metar_${station}">Loading…</div></div>
+      <div class="c-lvo"><span class="lvo" id="vis_${station}">LVO</span></div>`;
+    return row;
   }
 
   function ensureRows(){
-    tbody.innerHTML = "";
-    for (const s of STATIONS) tbody.appendChild(mkRow(s));
+    listEl.innerHTML = "";
+    if (!STATIONS.length){
+      const e = document.createElement("div");
+      e.className = "empty";
+      e.textContent = "No airports in this area. Open ⚙ AREAS to add some.";
+      listEl.appendChild(e);
+      return;
+    }
+    for (const s of STATIONS) listEl.appendChild(mkRow(s));
+  }
+
+  // METAR text: "[ATIS] METAR ddhhmm" on the first line, the report on the next (like the real system)
+  function renderMetar(station){
+    const el = $(`metar_${station}`);
+    if (!el) return;
+    const item = state.items.get(station);
+    const raw = (item?.rawOb ?? "") || "";
+    if (!item) return;           // keep "Loading…" / "no station" text
+    el.textContent = "";
+    if (!raw){ el.textContent = "No METAR returned."; return; }
+
+    const m = raw.match(/^\s*(METAR|SPECI)?\s*([A-Z]{4})\s+(\d{6})Z\s+([\s\S]*)$/);
+    if (!m){ el.textContent = raw; return; }
+
+    if (state.atis.has(station)){
+      const t = document.createElement("span");
+      t.className = "tag"; t.textContent = "ATIS";
+      el.appendChild(t);
+      el.appendChild(document.createTextNode(" "));
+    }
+    el.appendChild(document.createTextNode(`${m[1] || "METAR"} ${m[3]}\n${m[4]}`));
   }
 
   function applyRow(station, item){
     const raw = (item?.rawOb ?? "") || "";
-    document.getElementById(`obs_${station}`).textContent = obsZFromItem(item);
-    document.getElementById(`qnh_${station}`).textContent = fmtQnh(item);
-    document.getElementById(`wind_${station}`).textContent = fmtWind(item);
+    state.items.set(station, item);
 
-    const visEl = document.getElementById(`vis_${station}`);
-    const visText = fmtVis(item);
-    visEl.textContent = visText;
-    visEl.classList.toggle("lvo", visText === "LVO");
+    $(`qnh_${station}`).textContent = fmtQnh(item).replace(/^Q/, "");
+    $(`wind_${station}`).textContent = fmtWind(item);
 
-    const met = document.getElementById(`metar_${station}`);
+    const visEl = $(`vis_${station}`);
+    visEl.classList.toggle("on", fmtVis(item) === "LVO");
+
+    const met = $(`metar_${station}`);
     const prev = state.lastRaw.get(station);
-    met.classList.remove("changed","new");
-    if (!prev && raw) met.classList.add("new");
-    else if (prev && raw && prev !== raw) met.classList.add("changed");
-    met.textContent = raw || "No METAR returned.";
+    met.classList.toggle("changed", !!(prev && raw && prev !== raw));
+    renderMetar(station);
     state.lastRaw.set(station, raw);
   }
 
   function setAtisCell(icao, letter){
-    const el = document.getElementById(`atis_${icao}`);
+    const el = $(`atis_${icao}`);
+    if (letter) state.atis.set(icao, letter); else state.atis.delete(icao);
     if (!el) return;
-
-    if (letter) {
-      el.innerHTML = `<span class="atisactive">${letter}</span>`;
-    } else {
-      el.innerHTML = `<span class="atisoff">--</span>`;
-    }
+    el.innerHTML = letter ? `<span class="atisactive"></span>` : `<span class="atisoff">-</span>`;
+    if (letter) el.firstChild.textContent = letter;
+    renderMetar(icao);
   }
 
   async function fetchAtisLetters(){
@@ -629,12 +653,12 @@ function extractRunwaysFromAtis(textLinesOrString) {
       }
 
       for (const s of STATIONS) {
-        const cell = document.getElementById(`rwy_${s}`);
+        const cell = $(`rwy_${s}`);
         if (!cell) continue;
         const atis = atisByIcao.get(s);
-        if (!atis) { cell.textContent = "RWY --"; continue; }
+        if (!atis) { cell.textContent = "--"; continue; }
         const r = extractRunwaysFromAtis(atis.lines);
-        cell.textContent = formatRunwayDisplay(r) || "RWY --";
+        cell.textContent = formatRunwayDisplay(r).replace(/^RWY\s*/, "") || "--";
       }
     } catch {}
   }
@@ -643,9 +667,10 @@ function extractRunwaysFromAtis(textLinesOrString) {
     clearError();
     setStatus("FETCH");
     refreshBtn.disabled = true;
+    const ask = [...STATIONS];
 
     try{
-      const ids = encodeURIComponent(STATIONS.join(","));
+      const ids = encodeURIComponent(ask.join(","));
       const url = `${API_BASE}/?ids=${ids}&format=json&_=${Date.now()}`;
 
       const res = await fetch(url, { headers: { "Accept": "application/json" }, cache: "no-store" });
@@ -658,6 +683,9 @@ function extractRunwaysFromAtis(textLinesOrString) {
       const data = await res.json();
       if (!Array.isArray(data)) throw new Error("Unexpected JSON shape (expected array).");
 
+      // the area may have changed while the request was running
+      if (ask.join(",") !== STATIONS.join(",")) return;
+
       const byStation = new Map();
       for (const item of data){
         const sid = item?.icaoId ? String(item.icaoId).toUpperCase().trim() : null;
@@ -666,15 +694,13 @@ function extractRunwaysFromAtis(textLinesOrString) {
 
       for (const s of STATIONS){
         const item = byStation.get(s);
-        const visEl = document.getElementById(`vis_${s}`);
 
         if (!item){
-          document.getElementById(`obs_${s}`).textContent = "--Z";
-          document.getElementById(`qnh_${s}`).textContent = "--";
-          document.getElementById(`wind_${s}`).textContent = "----";
-          document.getElementById(`vis_${s}`).textContent = "--";
-          visEl.classList.remove("lvo");
-          document.getElementById(`metar_${s}`).textContent = "— no station in response —";
+          $(`qnh_${s}`).textContent = "--";
+          $(`wind_${s}`).textContent = "----";
+          $(`vis_${s}`).classList.remove("on");
+          $(`metar_${s}`).textContent = "— no station in response —";
+          state.items.delete(s);
           state.lastRaw.set(s, "");
         } else {
           applyRow(s, item);
@@ -690,49 +716,329 @@ function extractRunwaysFromAtis(textLinesOrString) {
     }
   }
 
+  function refreshAll(){
+    if (!STATIONS.length){ setStatus("EMPTY"); return; }
+    fetchMetars();
+    fetchAtisRunways();
+    fetchAtisLetters();
+  }
+
   function stopTimer(){
     if (state.timer) clearInterval(state.timer);
     state.timer = null;
   }
-
   function startTimer(){
     stopTimer();
     if (!autoToggle.checked) return;
     const secs = Number(refreshSelect.value) || 60;
-    state.timer = setInterval(() => {
-      fetchMetars();
-      fetchAtisRunways();
-      fetchAtisLetters();
-    }, secs * 1000);
+    state.timer = setInterval(refreshAll, secs * 1000);
   }
 
-  function setPreset(key){
-    STATIONS = [...(STATION_PRESETS[key] || STATION_PRESETS.EBG_NORD)];
+  /* ---- arrangements (per area + airport, same storage keys as before) ---- */
+  function agreementKey(areaId, station){ return `agreement_${areaId}_${station}`; }
+
+  function renderAgreements(){
+    const area = activeArea();
+    $("arrHead").textContent = `Arrangements ${area.name}`;
+    agreementsBody.innerHTML = "";
+    if (!STATIONS.length){
+      agreementsBody.innerHTML = '<div class="hint">No airports.</div>';
+      return;
+    }
+    for (const s of STATIONS){
+      const row = document.createElement("div");
+      row.className = "agreement-row";
+
+      const label = document.createElement("label");
+      label.textContent = `${s} INB`;
+
+      const select = document.createElement("select");
+      for (const opt of config.agreementOptions){
+        const o = document.createElement("option");
+        o.value = opt; o.textContent = opt;
+        select.appendChild(o);
+      }
+
+      const key = agreementKey(area.id, s);
+      let saved = "--";
+      try { saved = localStorage.getItem(key) || "--"; } catch {}
+      select.value = config.agreementOptions.includes(saved) ? saved : "--";
+      select.addEventListener("change", () => {
+        try { localStorage.setItem(key, select.value); } catch {}
+      });
+
+      row.appendChild(label);
+      row.appendChild(select);
+      agreementsBody.appendChild(row);
+    }
+  }
+
+  /* ---- notes (per area) ---- */
+  const notesEl = $("notes");
+  const notesKey = () => `notes_${activeArea().id}`;
+  function renderNotes(){
+    try { notesEl.value = localStorage.getItem(notesKey()) || ""; } catch { notesEl.value = ""; }
+  }
+  notesEl.addEventListener("input", () => {
+    try { localStorage.setItem(notesKey(), notesEl.value); } catch {}
+  });
+
+  /* ---- tabs ---- */
+  function renderTabs(){
+    tabsEl.innerHTML = "";
+    for (const a of config.areas){
+      const b = document.createElement("button");
+      b.className = "tab" + (a.id === config.active ? " active" : "");
+      b.textContent = a.name;
+      b.addEventListener("click", () => {
+        if (a.id === config.active) return;
+        config.active = a.id;
+        saveConfig();
+        applyArea();
+      });
+      tabsEl.appendChild(b);
+    }
+    const add = document.createElement("button");
+    add.className = "tab add";
+    add.textContent = "+";
+    add.title = "New area";
+    add.addEventListener("click", () => { const a = createArea(); openSettings(a.id); });
+    tabsEl.appendChild(add);
+  }
+
+  function applyArea(){
+    const a = activeArea();
+    STATIONS = [...a.stations];
     state.lastRaw = new Map();
+    state.items = new Map();
+    $("areaTitle").textContent = a.name;
+    document.title = `METAR Board — ${a.name}`;
+    renderTabs();
     ensureRows();
-    renderAgreements(key, STATIONS);
-    fetchMetars();
-    fetchAtisRunways();
-    fetchAtisLetters();
+    renderAgreements();
+    renderNotes();
+    for (const s of STATIONS) if (state.atis.has(s)) setAtisCell(s, state.atis.get(s));
+    refreshAll();
     startTimer();
   }
 
-  refreshBtn.addEventListener("click", () => {
-    fetchMetars();
-    fetchAtisRunways();
-    fetchAtisLetters();
+  let rebuildTimer = null;
+  function scheduleRebuild(){
+    clearTimeout(rebuildTimer);
+    rebuildTimer = setTimeout(() => { rebuildTimer = null; applyArea(); }, 600);
+  }
+  function flushRebuild(){
+    if (rebuildTimer){ clearTimeout(rebuildTimer); rebuildTimer = null; applyArea(); }
+  }
+
+  /* ---- area editing ---- */
+  function createArea(copyFrom){
+    let n = config.areas.length + 1;
+    let name = copyFrom ? `${copyFrom.name} COPY`.slice(0, 24) : `AREA ${n}`;
+    const a = { id: newId(), name, stations: copyFrom ? [...copyFrom.stations] : [] };
+    config.areas.push(a);
+    config.active = a.id;
+    saveConfig();
+    applyArea();
+    return a;
+  }
+
+  const dlg = $("settings");
+  let editId = null;
+  const editArea = () => config.areas.find(a => a.id === editId) || activeArea();
+
+  function openSettings(id){
+    editId = id || config.active;
+    renderSettings();
+    $("ioMsg").textContent = ""; $("stMsg").textContent = "";
+    if (!dlg.open) dlg.showModal();
+  }
+
+  // call after any change to areas / airports
+  function changed(){
+    saveConfig();
+    renderTabs();
+    if (editId === config.active){
+      STATIONS = [...activeArea().stations];
+      scheduleRebuild();
+    }
+  }
+
+  function moveItem(arr, i, d){
+    const j = i + d;
+    if (j < 0 || j >= arr.length) return false;
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+    return true;
+  }
+
+  function renderSettings(){
+    const a = editArea();
+    editId = a.id;
+
+    const al = $("areaList");
+    al.innerHTML = "";
+    config.areas.forEach((x, i) => {
+      const line = document.createElement("div");
+      line.className = "arealine" + (x.id === editId ? " sel" : "");
+      const nm = document.createElement("button");
+      nm.className = "btn sm nm";
+      nm.textContent = `${x.name} (${x.stations.length})`;
+      nm.addEventListener("click", () => { editId = x.id; renderSettings(); });
+      const up = document.createElement("button"); up.className = "btn sm"; up.textContent = "▲";
+      up.addEventListener("click", () => { if (moveItem(config.areas, i, -1)){ saveConfig(); renderTabs(); renderSettings(); } });
+      const dn = document.createElement("button"); dn.className = "btn sm"; dn.textContent = "▼";
+      dn.addEventListener("click", () => { if (moveItem(config.areas, i, +1)){ saveConfig(); renderTabs(); renderSettings(); } });
+      line.append(nm, up, dn);
+      al.appendChild(line);
+    });
+
+    $("areaName").value = a.name;
+    $("delArea").disabled = config.areas.length <= 1;
+
+    const sl = $("stList");
+    sl.innerHTML = "";
+    if (!a.stations.length){
+      sl.innerHTML = '<div class="hint">No airports yet — add some below.</div>';
+    }
+    a.stations.forEach((s, i) => {
+      const line = document.createElement("div");
+      line.className = "stline";
+      const t = document.createElement("span"); t.textContent = s;
+      const up = document.createElement("button"); up.className = "btn sm"; up.textContent = "▲";
+      up.addEventListener("click", () => { if (moveItem(a.stations, i, -1)){ changed(); renderSettings(); } });
+      const dn = document.createElement("button"); dn.className = "btn sm"; dn.textContent = "▼";
+      dn.addEventListener("click", () => { if (moveItem(a.stations, i, +1)){ changed(); renderSettings(); } });
+      const rm = document.createElement("button"); rm.className = "btn sm danger"; rm.textContent = "✕";
+      rm.addEventListener("click", () => { a.stations.splice(i, 1); changed(); renderSettings(); });
+      line.append(t, up, dn, rm);
+      sl.appendChild(line);
+    });
+
+    $("optInput").value = config.agreementOptions.filter(o => o !== "--").join(", ");
+  }
+
+  $("areasBtn").addEventListener("click", () => openSettings());
+  $("dClose").addEventListener("click", () => dlg.close());
+  $("dDone").addEventListener("click", () => dlg.close());
+  dlg.addEventListener("close", flushRebuild);
+
+  $("newArea").addEventListener("click", () => { const a = createArea(); editId = a.id; renderSettings(); });
+  $("dupArea").addEventListener("click", () => { const a = createArea(editArea()); editId = a.id; renderSettings(); });
+
+  function twoStep(btn, label, action){
+    let armed = null;
+    const orig = btn.textContent;
+    btn.addEventListener("click", () => {
+      if (!armed){
+        btn.textContent = label;
+        armed = setTimeout(() => { armed = null; btn.textContent = orig; }, 3000);
+        return;
+      }
+      clearTimeout(armed); armed = null; btn.textContent = orig;
+      action();
+    });
+  }
+
+  twoStep($("delArea"), "CONFIRM?", () => {
+    if (config.areas.length <= 1) return;
+    const i = config.areas.findIndex(a => a.id === editId);
+    const wasActive = editId === config.active;
+    config.areas.splice(i, 1);
+    editId = config.areas[Math.max(0, i - 1)].id;
+    if (wasActive) config.active = editId;
+    saveConfig();
+    if (wasActive) applyArea(); else renderTabs();
+    renderSettings();
   });
+
+  twoStep($("resetBtn"), "CONFIRM RESET?", () => {
+    config = defaultConfig();
+    saveConfig();
+    editId = config.active;
+    applyArea();
+    renderSettings();
+    const m = $("ioMsg"); m.className = "msg okm"; m.textContent = "Reset to the default areas.";
+  });
+
+  $("areaName").addEventListener("input", (e) => {
+    const a = editArea();
+    a.name = e.target.value.trim().slice(0, 24) || a.id;
+    saveConfig();
+    renderTabs();
+    if (a.id === config.active){
+      $("areaTitle").textContent = a.name;
+      document.title = `METAR Board — ${a.name}`;
+      $("arrHead").textContent = `Arrangements ${a.name}`;
+    }
+    // keep the area list label in sync without re-rendering (would steal focus)
+    const sel = document.querySelector("#areaList .arealine.sel .nm");
+    if (sel) sel.textContent = `${a.name} (${a.stations.length})`;
+  });
+
+  function addStations(){
+    const inp = $("stAdd");
+    const msg = $("stMsg");
+    const a = editArea();
+    const tokens = parseIcaoTokens(inp.value);
+    const good = tokens.filter(t => ICAO_RE.test(t));
+    const bad = tokens.filter(t => !ICAO_RE.test(t));
+    const dup = good.filter(t => a.stations.includes(t));
+    const fresh = uniq(good.filter(t => !a.stations.includes(t)));
+    msg.className = "msg";
+    if (fresh.length){
+      a.stations.push(...fresh);
+      changed();
+      renderSettings();
+    }
+    inp.value = "";
+    const notes = [];
+    if (bad.length) notes.push(`Ignored (not a 4-letter ICAO): ${bad.join(" ")}`);
+    if (dup.length) notes.push(`Already in list: ${dup.join(" ")}`);
+    msg.textContent = notes.join("  •  ");
+    inp.focus();
+  }
+  $("stAddBtn").addEventListener("click", addStations);
+  $("stAdd").addEventListener("keydown", (e) => { if (e.key === "Enter"){ e.preventDefault(); addStations(); } });
+
+  function saveOptions(){
+    const raw = $("optInput").value.split(",").map(s => s.trim()).filter(Boolean);
+    const opts = uniq(raw.filter(o => o !== "--")).slice(0, 30);
+    config.agreementOptions = ["--", ...opts];
+    saveConfig();
+    renderAgreements();
+    $("optInput").value = opts.join(", ");
+  }
+  $("optInput").addEventListener("change", saveOptions);
+  $("optInput").addEventListener("keydown", (e) => { if (e.key === "Enter"){ e.preventDefault(); saveOptions(); } });
+
+  $("exportBtn").addEventListener("click", async () => {
+    const box = $("ioBox"), m = $("ioMsg");
+    box.value = JSON.stringify(config, null, 2);
+    box.select();
+    m.className = "msg okm";
+    try { await navigator.clipboard.writeText(box.value); m.textContent = "Exported — copied to clipboard."; }
+    catch { m.textContent = "Exported — copy the text from the box."; }
+  });
+  $("importBtn").addEventListener("click", () => {
+    const m = $("ioMsg");
+    let cfg = null;
+    try { cfg = sanitizeConfig(JSON.parse($("ioBox").value)); } catch {}
+    if (!cfg){ m.className = "msg"; m.textContent = "Could not read that JSON (needs an \"areas\" list)."; return; }
+    config = cfg;
+    saveConfig();
+    editId = config.active;
+    applyArea();
+    renderSettings();
+    m.className = "msg okm";
+    m.textContent = `Imported ${config.areas.length} area(s).`;
+  });
+
+  /* ---- controls ---- */
+  refreshBtn.addEventListener("click", refreshAll);
   autoToggle.addEventListener("change", startTimer);
   refreshSelect.addEventListener("change", startTimer);
 
-  presetSelect.addEventListener("change", () => {
-    localStorage.setItem("preset", presetSelect.value);
-    setPreset(presetSelect.value);
-  });
-
-  const saved = localStorage.getItem("preset") || "EBG_NORD";
-  presetSelect.value = saved;
-  setPreset(saved);
+  applyArea();
 </script>
 
 </body>
