@@ -24,7 +24,7 @@ export async function onRequestGet(context) {
 
   const body = (await up.text()).slice(0, 500000);
   try { const j = JSON.parse(body); if (!j || !Array.isArray(j.areas)) throw 0; }
-  catch { return new Response("upstream not JSON", { status: 502, headers: { "Cache-Control": "no-store" } }); }
+  catch { return new Response("upstream not JSON: " + up.status + " " + (up.headers.get("content-type")||"") + " :: " + body.slice(0, 300), { status: 502, headers: { "Cache-Control": "no-store" } }); }
 
   res = new Response(body, {
     headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": `public, max-age=${TTL}` },
