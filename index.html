@@ -147,12 +147,6 @@
   <div class="toolbar">
     <a class="btn" id="chartsBtn" href="charts.html">CHARTS</a>
     <button class="btn" id="refreshBtn">REFRESH</button>
-    <label class="chk"><input type="checkbox" id="autoToggle" checked /> AUTO</label>
-    <select id="refreshSelect" title="Refresh interval">
-      <option value="60" selected>60s</option>
-      <option value="120">2m</option>
-      <option value="300">5m</option>
-    </select>
     <span class="sp"></span>
     <span class="pill" id="statusPill">STATUS: <b id="statusText" class="ok">IDLE</b></span>
     <span class="pill">UTC: <span id="utcClock">--:--:--</span></span>
@@ -180,7 +174,7 @@
   </div>
 
   <div class="foot">
-    <div>Source: METAR proxy → <span>metar-proxy.chrisgut96.workers.dev</span></div>
+    <div>Source: VATSIM METAR + ATIS API · updates every <span>60 s</span></div>
     <div>Tip: hard refresh with <span>Ctrl+F5</span> after updating</div>
   </div>
 </div>
@@ -238,7 +232,12 @@
 </dialog>
 
 <script>
+  // Direct VATSIM feeds (no Worker involved in normal operation)
+  const VATSIM_METAR = "https://metar.vatsim.net";
+  const VATSIM_ATIS  = "https://data.vatsim.net/v3/afv-atis-data.json";
+  // Old proxy: used only as a fallback when a direct request fails
   const API_BASE = "https://metar-proxy.chrisgut96.workers.dev";
+  const REFRESH_MS = 60000;          // fixed: METAR + ATIS are checked once per minute
 
   /* ------------------------------------------------------------------ */
   /* Config: areas (tabs), airports per area, arrangement options        */
@@ -319,8 +318,6 @@
   const tabsEl = $("tabs");
   const agreementsBody = $("agreementsBody");
   const refreshBtn = $("refreshBtn");
-  const autoToggle = $("autoToggle");
-  const refreshSelect = $("refreshSelect");
   const statusText = $("statusText");
   const errorBox = $("errorBox");
 
@@ -541,9 +538,26 @@ function extractRunwaysFromAtis(textLinesOrString) {
     return `${pad2(d.getUTCDate())}${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}Z`;
   }
 
+
   /* ---- data helpers: retry, shared ATIS request, cache for all areas ---- */
   const allStations = () => uniq([...STATIONS, ...config.areas.flatMap(a => a.stations)]);
-  const metarUrl = (ids) => `${API_BASE}/?ids=${encodeURIComponent(ids.join(","))}&format=json&_=${Date.now()}`;
+  const proxyMetarUrl = (ids) => `${API_BASE}/?ids=${encodeURIComponent(ids.join(","))}&format=json&_=${Date.now()}`;
+  const directMetarUrl = (ids) => `${VATSIM_METAR}/${ids.map(encodeURIComponent).join(",")}?format=json`;
+
+  // VATSIM gives { id, metar:"072020Z AUTO 24008KT … Q1032" }; the board works with
+  // { icaoId, rawOb:"METAR EDDH 072020Z …", altim:<hPa> }, so convert once here.
+  function fromVatsimMetar(o){
+    const id = String(o?.id || "").toUpperCase().trim();
+    let body = String(o?.metar || "").trim();
+    if (!id || !body) return null;
+    body = body.replace(/^(METAR|SPECI)\s+/i, "").replace(new RegExp("^" + id + "\\s+", "i"), "");
+    const type = /^SPECI\s/i.test(String(o.metar)) ? "SPECI" : "METAR";
+    let altim = null;
+    const q = body.match(/\bQ(\d{4})\b/), a = body.match(/\bA(\d{4})\b/);
+    if (q) altim = Number(q[1]);
+    else if (a) altim = Math.round(Number(a[1]) / 100 * 33.8639);
+    return { icaoId: id, rawOb: `${type} ${id} ${body}`, altim };
+  }
 
   // the proxy sometimes answers 502 for a moment — retry quickly instead of waiting for the next refresh
   async function fetchJson(url, opts, tries = 3){
@@ -565,13 +579,36 @@ function extractRunwaysFromAtis(textLinesOrString) {
     throw lastErr;
   }
 
-  // letters + runways both need /vatsim: fetch it once and share it
+  // letters + runways both need the ATIS list: fetch it once and share it.
+  // Direct from VATSIM; the proxy's /vatsim is only tried when the direct request fails.
   let vatsimP = null, vatsimT = 0;
   function getVatsim(){
     if (vatsimP && Date.now() - vatsimT < 3000) return vatsimP;
     vatsimT = Date.now();
-    vatsimP = fetchJson(`${API_BASE}/vatsim?_=${Date.now()}`, { cache: "no-store" }, 2).catch(() => null);
+    vatsimP = (async () => {
+      try{
+        const d = await fetchJson(VATSIM_ATIS, { cache: "no-store" }, 2);
+        if (!Array.isArray(d)) throw new Error("Unexpected ATIS shape.");
+        return { atis: d };
+      } catch {
+        return fetchJson(`${API_BASE}/vatsim?_=${Date.now()}`, { cache: "no-store" }, 1).catch(() => null);
+      }
+    })();
     return vatsimP;
+  }
+
+  // one METAR request for a chunk of airports: direct first, proxy as fallback
+  async function fetchMetarChunk(ids){
+    try{
+      const d = await fetchJson(directMetarUrl(ids), { cache: "no-store" }, 2);
+      if (!Array.isArray(d)) throw new Error("Unexpected JSON shape (expected array).");
+      if (!d.length && ids.length >= 3) throw new Error("Empty answer.");   // looks like an outage, not 3+ bad codes
+      return d.map(fromVatsimMetar).filter(Boolean);
+    } catch {
+      const d = await fetchJson(proxyMetarUrl(ids), { headers: { "Accept": "application/json" }, cache: "no-store" }, 1);
+      if (!Array.isArray(d)) throw new Error("Unexpected JSON shape (expected array).");
+      return d;
+    }
   }
 
   /* ---- METAR polling: one batched request per interval (default 60 s) ----
@@ -579,7 +616,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
      and switching areas needs no request. The interval is never shorter than 60 s. */
   const CHUNK = 25;                  // airports per request
   const TOL = 1500;                  // timer jitter tolerance
-  const intervalMs = () => Math.max(60, Number(refreshSelect.value) || 60) * 1000;
+  const intervalMs = () => REFRESH_MS;
 
   function isDue(s, now){
     const at = state.at.get(s);
@@ -625,9 +662,8 @@ function extractRunwaysFromAtis(textLinesOrString) {
       for (let i = 0; i < due.length; i += CHUNK){
         const chunk = due.slice(i, i + CHUNK);
         try{
-          const data = await fetchJson(metarUrl(chunk), { headers: { "Accept": "application/json" }, cache: "no-store" }, 2);
-          if (!Array.isArray(data)) throw new Error("Unexpected JSON shape (expected array).");
-          const t = now;               // time the check started
+          const data = await fetchMetarChunk(chunk);
+          const t = now;              // time the check started
           const byId = new Map();
           for (const item of data){
             const sid = item?.icaoId ? String(item.icaoId).toUpperCase().trim() : null;
@@ -814,15 +850,17 @@ function extractRunwaysFromAtis(textLinesOrString) {
     refreshAtis(force);
   }
 
-  // a light tick every 10 s checks whether the interval has passed
+  // a light tick every 10 s checks whether 60 s have passed; nothing is fetched while the tab is hidden
   function tick(){
-    if (!autoToggle.checked) return;
+    if (document.hidden) return;
     pollMetars(false);
-    if (Date.now() - lastAtis >= 60000) refreshAtis(true);
+    if (Date.now() - lastAtis >= REFRESH_MS) refreshAtis(true);
   }
   function startTimer(){
     if (!state.timer) state.timer = setInterval(tick, 10000);
   }
+  // coming back to the tab: catch up at once if the data is older than 60 s
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 
   /* ---- arrangements (per area + airport, same storage keys as before) ---- */
   function agreementKey(areaId, station){ return `agreement_${areaId}_${station}`; }
@@ -1138,9 +1176,13 @@ function extractRunwaysFromAtis(textLinesOrString) {
   });
 
   /* ---- controls ---- */
-  refreshBtn.addEventListener("click", () => refreshAll(true));
-  autoToggle.addEventListener("change", () => { if (autoToggle.checked) tick(); });
-  refreshSelect.addEventListener("change", tick);
+  // manual REFRESH re-checks the shown airports now, but at most once every 15 s
+  let lastManual = 0;
+  refreshBtn.addEventListener("click", () => {
+    if (Date.now() - lastManual < 15000) return;
+    lastManual = Date.now();
+    refreshAll(true);
+  });
 
   applyArea();
 </script>
