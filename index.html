@@ -73,6 +73,7 @@
   .wind{margin-top:5px;font-size:11px;font-family:var(--mono);color:#244a63;white-space:nowrap}
   .metar{font-family:var(--mono);font-size:12px;line-height:1.45;color:#0b1d2b;white-space:pre-wrap;word-break:break-word}
   .metar .tag{color:var(--red);font-weight:700}
+  .metar.stale{opacity:.55}
   .metar.changed{background:#fff3a8;outline:1px solid #d9b800}
   .lvo{display:none;font-size:12px;font-weight:700;padding:2px 6px;background:var(--amber);color:#3a2400;border:1px solid #8a6000;border-radius:2px;text-align:center}
   .lvo.on{display:inline-block}
@@ -327,6 +328,8 @@
     lastRaw: new Map(),
     items: new Map(),
     atis: new Map(),     // icao -> ATIS letter (only active ATIS)
+    rwy: new Map(),      // icao -> runway text from ATIS
+    at: new Map(),       // icao -> time (ms) the METAR was fetched
   };
 
   function setStatus(txt){
@@ -535,6 +538,62 @@ function extractRunwaysFromAtis(textLinesOrString) {
     return `${pad2(d.getUTCDate())}${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}Z`;
   }
 
+  /* ---- data helpers: retry, shared ATIS request, cache for all areas ---- */
+  const allStations = () => uniq([...STATIONS, ...config.areas.flatMap(a => a.stations)]);
+  const metarUrl = (ids) => `${API_BASE}/?ids=${encodeURIComponent(ids.join(","))}&format=json&_=${Date.now()}`;
+
+  // the proxy sometimes answers 502 for a moment — retry quickly instead of waiting for the next refresh
+  async function fetchJson(url, opts, tries = 3){
+    let lastErr;
+    for (let i = 0; i < tries; i++){
+      try{
+        const res = await fetch(url, opts);
+        if (res.status === 204) throw new Error("No data returned (HTTP 204).");
+        if (!res.ok){
+          const t = await res.text();
+          throw new Error(`Request failed (HTTP ${res.status}).\n\n${t.slice(0,900)}`);
+        }
+        return await res.json();
+      } catch(e){
+        lastErr = e;
+        if (i < tries - 1) await new Promise(r => setTimeout(r, 350 * (i + 1)));
+      }
+    }
+    throw lastErr;
+  }
+
+  // letters + runways both need /vatsim: fetch it once and share it
+  let vatsimP = null, vatsimT = 0;
+  function getVatsim(){
+    if (vatsimP && Date.now() - vatsimT < 3000) return vatsimP;
+    vatsimT = Date.now();
+    vatsimP = fetchJson(`${API_BASE}/vatsim?_=${Date.now()}`, { cache: "no-store" }, 2).catch(() => null);
+    return vatsimP;
+  }
+
+  function noteItems(data){
+    const now = Date.now();
+    for (const item of data){
+      const sid = item?.icaoId ? String(item.icaoId).toUpperCase().trim() : null;
+      if (sid){ state.items.set(sid, item); state.at.set(sid, now); }
+    }
+  }
+
+  // keep the other areas' airports warm so switching tabs is instant
+  let prefetching = false;
+  async function prefetchOthers(){
+    if (prefetching) return;
+    const need = allStations().filter(s => !STATIONS.includes(s) && Date.now() - (state.at.get(s) || 0) > 50000);
+    if (!need.length) return;
+    prefetching = true;
+    try{
+      for (let i = 0; i < need.length; i += 25){
+        const data = await fetchJson(metarUrl(need.slice(i, i + 25)), { headers: { "Accept": "application/json" }, cache: "no-store" }, 2);
+        if (Array.isArray(data)) noteItems(data);
+      }
+    } catch {} finally { prefetching = false; }
+  }
+
   /* ---- rows ---- */
   function mkRow(station){
     const row = document.createElement("div");
@@ -595,6 +654,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
 
     const met = $(`metar_${station}`);
     const prev = state.lastRaw.get(station);
+    met.classList.remove("stale");
     met.classList.toggle("changed", !!(prev && raw && prev !== raw));
     renderMetar(station);
     state.lastRaw.set(station, raw);
@@ -611,10 +671,8 @@ function extractRunwaysFromAtis(textLinesOrString) {
 
   async function fetchAtisLetters(){
     try{
-      const res = await fetch(`${API_BASE}/vatsim?_=${Date.now()}`, { cache: "no-store" });
-      if (!res.ok) return;
-
-      const data = await res.json();
+      const data = await getVatsim();
+      if (!data) return;
       const atisArr = Array.isArray(data?.atis) ? data.atis : [];
       const atisByIcao = new Map();
 
@@ -635,15 +693,18 @@ function extractRunwaysFromAtis(textLinesOrString) {
       for (const s of STATIONS) {
         setAtisCell(s, atisByIcao.get(s) || "");
       }
+      for (const s of allStations()) {            // other areas: cache only
+        if (STATIONS.includes(s)) continue;
+        const l = atisByIcao.get(s);
+        if (l) state.atis.set(s, l); else state.atis.delete(s);
+      }
     } catch {}
   }
 
   async function fetchAtisRunways(){
     try{
-      const res = await fetch(`${API_BASE}/vatsim?_=${Date.now()}`, { cache: "no-store" });
-      if (!res.ok) return;
-
-      const data = await res.json();
+      const data = await getVatsim();
+      if (!data) return;
       const atisArr = Array.isArray(data?.atis) ? data.atis : [];
       const atisByIcao = new Map();
 
@@ -661,13 +722,12 @@ function extractRunwaysFromAtis(textLinesOrString) {
         if (!prev || text.length > prev.text.length) atisByIcao.set(icao, { lines, text });
       }
 
-      for (const s of STATIONS) {
-        const cell = $(`rwy_${s}`);
-        if (!cell) continue;
+      for (const s of allStations()) {
         const atis = atisByIcao.get(s);
-        if (!atis) { cell.textContent = "--"; continue; }
-        const r = extractRunwaysFromAtis(atis.lines);
-        cell.textContent = formatRunwayDisplay(r).replace(/^RWY\s*/, "") || "--";
+        const txt = atis ? (formatRunwayDisplay(extractRunwaysFromAtis(atis.lines)).replace(/^RWY\s*/, "") || "--") : "--";
+        state.rwy.set(s, txt);
+        const cell = $(`rwy_${s}`);
+        if (cell) cell.textContent = txt;
       }
     } catch {}
   }
@@ -679,18 +739,9 @@ function extractRunwaysFromAtis(textLinesOrString) {
     const ask = [...STATIONS];
 
     try{
-      const ids = encodeURIComponent(ask.join(","));
-      const url = `${API_BASE}/?ids=${ids}&format=json&_=${Date.now()}`;
-
-      const res = await fetch(url, { headers: { "Accept": "application/json" }, cache: "no-store" });
-      if (res.status === 204) throw new Error("No data returned (HTTP 204).");
-      if (!res.ok){
-        const t = await res.text();
-        throw new Error(`Request failed (HTTP ${res.status}).\n\n${t.slice(0,900)}`);
-      }
-
-      const data = await res.json();
+      const data = await fetchJson(metarUrl(ask), { headers: { "Accept": "application/json" }, cache: "no-store" });
       if (!Array.isArray(data)) throw new Error("Unexpected JSON shape (expected array).");
+      noteItems(data);
 
       // the area may have changed while the request was running
       if (ask.join(",") !== STATIONS.join(",")) return;
@@ -717,6 +768,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
       }
 
       setStatus("OK");
+      prefetchOthers();
     } catch(e){
       setStatus("ERR");
       showError(String(e?.message || e));
@@ -818,15 +870,26 @@ function extractRunwaysFromAtis(textLinesOrString) {
   function applyArea(){
     const a = activeArea();
     STATIONS = [...a.stations];
-    state.lastRaw = new Map();
-    state.items = new Map();
     $("areaTitle").textContent = a.name;
     document.title = `METAR Board — ${a.name}`;
     renderTabs();
     ensureRows();
     renderAgreements();
     renderNotes();
-    for (const s of STATIONS) if (state.atis.has(s)) setAtisCell(s, state.atis.get(s));
+    // paint cached data right away (dimmed if old); the refresh below replaces it
+    for (const s of STATIONS){
+      const item = state.items.get(s);
+      if (item){
+        $(`qnh_${s}`).textContent = fmtQnh(item).replace(/^Q/, "");
+        $(`wind_${s}`).textContent = fmtWind(item);
+        $(`vis_${s}`).classList.toggle("on", fmtVis(item) === "LVO");
+        renderMetar(s);
+        $(`metar_${s}`).classList.toggle("stale", Date.now() - (state.at.get(s) || 0) > 15000);
+      }
+      const rw = state.rwy.get(s);
+      if (rw) $(`rwy_${s}`).textContent = rw;
+      if (state.atis.has(s)) setAtisCell(s, state.atis.get(s));
+    }
     refreshAll();
     startTimer();
   }
