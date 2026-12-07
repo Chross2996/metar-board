@@ -87,16 +87,15 @@
   .pb{padding:8px 10px}
   .side{contain:size}                                     /* side column is exactly as tall as the airport list */
   .side .panel:first-child{flex:0 0 calc(50% - 4px);display:flex;flex-direction:column;min-height:0}
-  .ph{position:relative}
-  .ph .edit{position:absolute;right:4px;top:50%;transform:translateY(-50%);padding:1px 8px;font-size:11px}
   #tacBody{flex:1;min-height:0;overflow:auto;padding:0}
   #tacView{padding:6px 0}
-  .th{background:var(--hdr);color:#06223a;font-weight:700;font-size:12px;text-align:center;padding:2px 6px;margin:6px 0 2px;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge);text-transform:uppercase;letter-spacing:.3px}
+  .tacsec{border:1px solid #7fa3ba;background:#e4f1f8;padding:6px;margin-bottom:8px}
+  .tacsec .hd{display:flex;gap:4px;align-items:center;margin-bottom:4px}
+  .tacsec .hd input{flex:1;font-weight:700}
+  .tacsec textarea{width:100%;height:84px;resize:vertical;font-family:var(--mono);font-size:12px;white-space:pre;overflow:auto}
+  .th{background:var(--hdr);color:#06223a;font-weight:700;font-size:12px;text-align:center;padding:2px 6px;margin:6px 0 2px;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge)}
   .th:first-child{margin-top:0}
   .tl{font-family:var(--mono);font-size:13px;line-height:1.35;color:#0b1d2b;white-space:pre;padding:0 10px;min-height:1.35em}
-  #tacEdit{display:none;width:100%;height:100%;resize:none;border:0;border-radius:0;font-family:var(--mono);font-size:13px;line-height:1.35;white-space:pre;overflow:auto}
-  #tacBody.editing #tacView{display:none}
-  #tacBody.editing #tacEdit{display:block}
   .tac-empty{padding:8px 10px;font-size:12px;color:#244a63}
   .side .panel:last-child{flex:1;display:flex;flex-direction:column;min-height:0}
   .side .panel:last-child .pb{flex:1;display:flex}
@@ -171,10 +170,9 @@
 
     <div class="side">
       <div class="panel">
-        <div class="ph">Tactical Arrangements<button class="btn sm edit" id="tacBtn" title="Edit text and headers">EDIT</button></div>
+        <div class="ph">Tactical Arrangements</div>
         <div class="pb" id="tacBody">
           <div id="tacView"></div>
-          <textarea id="tacEdit" spellcheck="false" placeholder="# HEADER (a line starting with # becomes a header bar)&#10;Every other line is shown exactly as typed,&#10;spaces and blank lines included.&#10;&#10;# PADH&#10;BOT   EDDL in&#10;GIN   LW/LP in desc"></textarea>
         </div>
       </div>
       <div class="panel">
@@ -221,6 +219,15 @@
     </div>
 
     <div class="col full">
+      <h4>Tactical Arrangements (selected area)</h4>
+      <div class="box">
+        <div id="tacList"></div>
+        <div class="row2" style="margin-top:0"><button class="btn sm" id="tacAdd">+ ADD SECTION</button></div>
+        <div class="hint">Each section has a header (the blue bar) and the data shown below it. Data lines are shown exactly as typed, spaces included. Shown in the top right panel of the board.</div>
+      </div>
+    </div>
+
+    <div class="col full">
       <h4>Backup / move to another browser</h4>
       <div class="box">
         <div class="row2" style="margin-top:0">
@@ -255,9 +262,9 @@
       version: 1,
       active: "EBG_NORD",
       areas: [
-        { id:"EBG_NORD",  name:"EBG NORD",  stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","ETNS","ETNH","ETMN","ETNT"], tactical:"" },
-        { id:"EBG_SUED",  name:"EBG SUED",  stations:["EDDV","EDVE","EDVK","EDDW","EDDG","EDDP","ETNW","ETHB","ETHC","ETSH"], tactical:"" },
-        { id:"EDWW_WEST", name:"EDWW WEST", stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","EDVE","EDVK","EDDP"], tactical:"" },
+        { id:"EBG_NORD",  name:"EBG NORD",  stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","ETNS","ETNH","ETMN","ETNT"], tactical:[] },
+        { id:"EBG_SUED",  name:"EBG SUED",  stations:["EDDV","EDVE","EDVK","EDDW","EDDG","EDDP","ETNW","ETHB","ETHC","ETSH"], tactical:[] },
+        { id:"EDWW_WEST", name:"EDWW WEST", stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","EDVE","EDVK","EDDP"], tactical:[] },
       ],
     };
   }
@@ -266,6 +273,23 @@
   function newId(){ return "AREA_" + Date.now().toString(36) + Math.random().toString(36).slice(2,5); }
   function parseIcaoTokens(text){
     return String(text || "").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  }
+
+  // sections: [{ h: header text, t: data lines }]; the older single-text format ("# header" lines) is converted
+  function sanitizeTactical(raw){
+    if (typeof raw === "string"){
+      const out = []; let cur = null;
+      for (const line of raw.replace(/\r/g, "").split("\n")){
+        const m = line.match(/^\s*#+\s?(.*)$/);
+        if (m){ cur = { h: m[1].trim(), t: "" }; out.push(cur); }
+        else { if (!cur){ cur = { h: "", t: "" }; out.push(cur); } cur.t += (cur.t ? "\n" : "") + line; }
+      }
+      raw = out.map(x => ({ h: x.h, t: x.t.replace(/\s+$/, "") }));
+    }
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(x => x && typeof x === "object")
+      .map(x => ({ h: String(x.h ?? "").replace(/[\r\n]+/g, " ").slice(0, 60), t: String(x.t ?? "").replace(/\r/g, "").slice(0, 2000) }))
+      .slice(0, 30);
   }
 
   function sanitizeConfig(raw){
@@ -280,7 +304,7 @@
       const name = String(a.name || "").trim().slice(0, 24) || id;
       const stations = uniq((Array.isArray(a.stations) ? a.stations : [])
         .map(s => String(s).toUpperCase().trim()).filter(s => ICAO_RE.test(s)));
-      const tactical = typeof a.tactical === "string" ? a.tactical.slice(0, 6000) : "";
+      const tactical = sanitizeTactical(a.tactical);
       areas.push({ id, name, stations, tactical });
     }
     if (!areas.length) return null;
@@ -858,37 +882,28 @@ function extractRunwaysFromAtis(textLinesOrString) {
   // coming back to the tab: catch up at once if the data is older than 60 s
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 
-  /* ---- tactical arrangements: free text per area. "# text" = header bar, everything else exactly as typed ---- */
-  const tacBody = $("tacBody"), tacView = $("tacView"), tacEdit = $("tacEdit"), tacBtn = $("tacBtn");
+  /* ---- tactical arrangements: header + data sections, defined per area in the area settings ---- */
+  const tacView = $("tacView");
   function renderTactical(){
     tacView.innerHTML = "";
-    const txt = activeArea().tactical || "";
-    if (!txt.trim()){
+    const secs = activeArea().tactical.filter(x => x.h.trim() || x.t.trim());
+    if (!secs.length){
       const e = document.createElement("div"); e.className = "tac-empty";
-      e.textContent = "Nothing defined. Press EDIT to add headers and text.";
+      e.textContent = "Nothing defined. Add sections under ⚙ AREAS → Tactical Arrangements.";
       tacView.appendChild(e);
       return;
     }
-    for (const line of txt.replace(/\r/g, "").split("\n")){
-      const d = document.createElement("div");
-      const m = line.match(/^\s*#+\s?(.*)$/);
-      if (m){ d.className = "th"; d.textContent = m[1].trim(); }
-      else { d.className = "tl"; d.textContent = line; }
-      tacView.appendChild(d);
+    for (const x of secs){
+      if (x.h.trim()){
+        const h = document.createElement("div"); h.className = "th"; h.textContent = x.h.trim();
+        tacView.appendChild(h);
+      }
+      for (const line of x.t.split("\n")){
+        const d = document.createElement("div"); d.className = "tl"; d.textContent = line;
+        tacView.appendChild(d);
+      }
     }
   }
-  function setTacEditing(on){
-    tacBody.classList.toggle("editing", on);
-    tacBtn.textContent = on ? "DONE" : "EDIT";
-    if (on){ tacEdit.value = activeArea().tactical || ""; tacEdit.focus(); }
-    else renderTactical();
-  }
-  tacBtn.addEventListener("click", () => setTacEditing(!tacBody.classList.contains("editing")));
-  tacEdit.addEventListener("input", () => {
-    activeArea().tactical = tacEdit.value.slice(0, 6000);
-    saveConfig();
-  });
-  tacEdit.addEventListener("keydown", (e) => { if (e.key === "Escape") setTacEditing(false); });
 
   /* ---- notes (per area) ---- */
   const notesEl = $("notes");
@@ -930,7 +945,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     document.title = `METAR Board — ${a.name}`;
     renderTabs();
     ensureRows();
-    setTacEditing(false);
+    renderTactical();
     renderNotes();
     // paint cached data right away (dimmed if old); the refresh below replaces it
     for (const s of STATIONS){
@@ -966,7 +981,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
   function createArea(copyFrom){
     let n = config.areas.length + 1;
     let name = copyFrom ? `${copyFrom.name} COPY`.slice(0, 24) : `AREA ${n}`;
-    const a = { id: newId(), name, stations: copyFrom ? [...copyFrom.stations] : [], tactical: copyFrom ? copyFrom.tactical : "" };
+    const a = { id: newId(), name, stations: copyFrom ? [...copyFrom.stations] : [], tactical: copyFrom ? copyFrom.tactical.map(x => ({ ...x })) : [] };
     config.areas.push(a);
     config.active = a.id;
     saveConfig();
@@ -1028,6 +1043,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
 
     const sl = $("stList");
     sl.innerHTML = "";
+    renderTacSettings();
     if (!a.stations.length){
       sl.innerHTML = '<div class="hint">No airports yet — add some below.</div>';
     }
@@ -1046,6 +1062,39 @@ function extractRunwaysFromAtis(textLinesOrString) {
     });
 
   }
+
+  function renderTacSettings(){
+    const a = editArea(), box = $("tacList");
+    box.innerHTML = "";
+    if (!a.tactical.length) box.innerHTML = '<div class="hint" style="margin:0 0 6px">No sections yet. Press + ADD SECTION.</div>';
+    const live = () => { saveConfig(); if (a.id === config.active) renderTactical(); };
+    a.tactical.forEach((x, i) => {
+      const wrap = document.createElement("div"); wrap.className = "tacsec";
+      const hd = document.createElement("div"); hd.className = "hd";
+      const inp = document.createElement("input"); inp.type = "text"; inp.maxLength = 60; inp.placeholder = "Header text, e.g. Arrangements PADH"; inp.value = x.h;
+      inp.addEventListener("input", () => { x.h = inp.value; live(); });
+      const up = document.createElement("button"); up.className = "btn sm"; up.textContent = "▲";
+      up.addEventListener("click", () => { if (moveItem(a.tactical, i, -1)){ live(); renderTacSettings(); } });
+      const dn = document.createElement("button"); dn.className = "btn sm"; dn.textContent = "▼";
+      dn.addEventListener("click", () => { if (moveItem(a.tactical, i, +1)){ live(); renderTacSettings(); } });
+      const rm = document.createElement("button"); rm.className = "btn sm danger"; rm.textContent = "✕";
+      rm.addEventListener("click", () => { a.tactical.splice(i, 1); live(); renderTacSettings(); });
+      hd.append(inp, up, dn, rm);
+      const ta = document.createElement("textarea"); ta.spellcheck = false; ta.maxLength = 2000; ta.value = x.t;
+      ta.placeholder = "Data under this header, one line per row, e.g.\nBOT    EDDL in\nGIN    LW/LP in desc";
+      ta.addEventListener("input", () => { x.t = ta.value; live(); });
+      wrap.append(hd, ta); box.appendChild(wrap);
+    });
+    $("tacAdd").disabled = a.tactical.length >= 30;
+  }
+  $("tacAdd").addEventListener("click", () => {
+    const a = editArea();
+    if (a.tactical.length >= 30) return;
+    a.tactical.push({ h: "", t: "" });
+    saveConfig();
+    renderTacSettings();
+    const f = document.querySelector("#tacList .tacsec:last-child input"); if (f) f.focus();
+  });
 
   $("areasBtn").addEventListener("click", () => openSettings());
   $("dClose").addEventListener("click", () => dlg.close());
