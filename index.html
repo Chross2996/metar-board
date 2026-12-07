@@ -148,11 +148,11 @@
     <a class="btn" id="chartsBtn" href="charts.html">CHARTS</a>
     <button class="btn" id="refreshBtn">REFRESH</button>
     <label class="chk"><input type="checkbox" id="autoToggle" checked /> AUTO</label>
-    <select id="refreshSelect" title="Refresh interval">
-      <option value="30">30s</option>
-      <option value="60" selected>60s</option>
-      <option value="120">2m</option>
-      <option value="300">5m</option>
+    <select id="refreshSelect" title="How often to double-check for unscheduled reports (SPECI). New routine METARs are fetched automatically when they are due.">
+      <option value="60">check 1m</option>
+      <option value="120">check 2m</option>
+      <option value="300" selected>check 5m</option>
+      <option value="600">check 10m</option>
     </select>
     <span class="sp"></span>
     <span class="pill" id="statusPill">STATUS: <b id="statusText" class="ok">IDLE</b></span>
@@ -331,7 +331,12 @@
     items: new Map(),
     atis: new Map(),     // icao -> ATIS letter (only active ATIS)
     rwy: new Map(),      // icao -> runway text from ATIS
-    at: new Map(),       // icao -> time (ms) the METAR was fetched
+    at: new Map(),       // icao -> time (ms) of the last successful check
+    obs: new Map(),      // icao -> obsTime (s) of the newest METAR we have
+    hist: new Map(),     // icao -> recent routine minute-of-half-hour values (learned schedule)
+    lag: new Map(),      // icao -> ms between obs time and the report showing up at the API
+    fails: new Map(),    // icao -> consecutive failed checks
+    retryAt: new Map(),  // icao -> do not re-check before this time (ms)
   };
 
   function setStatus(txt){
@@ -573,27 +578,152 @@ function extractRunwaysFromAtis(textLinesOrString) {
     return vatsimP;
   }
 
-  function noteItems(data){
-    const now = Date.now();
-    for (const item of data){
-      const sid = item?.icaoId ? String(item.icaoId).toUpperCase().trim() : null;
-      if (sid){ state.items.set(sid, item); state.at.set(sid, now); }
-    }
+  /* ---- METAR schedule: only ask for a report when a new one is due ----
+     Routine METARs come out at a fixed minute (e.g. :20 and :50) and show up at the API
+     a few minutes later. We learn that slot for every airport and only poll around it
+     (every 30 s until the new report arrives). In between we only double-check every few
+     minutes for unscheduled reports (SPECI). All airports of all areas share one request. */
+  const WATCH_STEP = 30000;          // poll every 30 s while a routine report is due
+  const WATCH_MAX  = 15 * 60000;     // stop watching a slot 15 min after it was due
+  const SLOT_STEP  = 30 * 60000;     // routine reports: every 30 minutes
+  const CHUNK = 25;                  // airports per request
+  const safetyMs = () => (Number(refreshSelect.value) || 300) * 1000;
+
+  try {
+    const saved = JSON.parse(localStorage.getItem("metarBoard.slots.v1") || "{}");
+    for (const [k, v] of Object.entries(saved)) if (ICAO_RE.test(k) && Array.isArray(v)) state.hist.set(k, v.filter(n => Number.isInteger(n)).slice(-8));
+  } catch {}
+  function saveSlots(){
+    try { localStorage.setItem("metarBoard.slots.v1", JSON.stringify(Object.fromEntries(state.hist))); } catch {}
   }
 
-  // keep the other areas' airports warm so switching tabs is instant
-  let prefetching = false;
-  async function prefetchOthers(){
-    if (prefetching) return;
-    const need = allStations().filter(s => !STATIONS.includes(s) && Date.now() - (state.at.get(s) || 0) > 50000);
-    if (!need.length) return;
-    prefetching = true;
+  function learnSlot(s, obsSec, item){
+    if (state.obs.get(s) !== obsSec){
+      const h = state.hist.get(s) || [];
+      h.push(new Date(obsSec * 1000).getUTCMinutes() % 30);
+      while (h.length > 8) h.shift();
+      state.hist.set(s, h);
+    }
+    const rt = Date.parse(item?.receiptTime);
+    if (!isNaN(rt)){
+      const lag = rt - obsSec * 1000;
+      if (lag >= 0 && lag < 3600000) state.lag.set(s, lag);
+    }
+    state.obs.set(s, obsSec);
+  }
+
+  function slotOf(s){                  // most common minute (ties: the latest one)
+    const h = state.hist.get(s);
+    if (!h || !h.length) return null;
+    const cnt = new Map();
+    for (const m of h) cnt.set(m, (cnt.get(m) || 0) + 1);
+    let best = null, bc = 0;
+    for (const m of h){ const c = cnt.get(m); if (c >= bc){ best = m; bc = c; } }
+    return best;
+  }
+
+  function nextExpected(s){            // when the next routine report is due (ms), or null if unknown
+    const slot = slotOf(s), obs = state.obs.get(s);
+    if (slot == null || obs == null) return null;
+    const T = obs * 1000 + 60000;
+    let e = Math.floor(T / SLOT_STEP) * SLOT_STEP + slot * 60000;
+    while (e <= T) e += SLOT_STEP;
+    return e;
+  }
+
+  function isDue(s, now){
+    const at = state.at.get(s);
+    if (at == null) return true;                              // never checked
+    if ((state.retryAt.get(s) || 0) > now) return false;      // backing off after an error
+    const e = nextExpected(s);
+    if (e != null){
+      const lag = state.lag.get(s) ?? 120000;
+      const start = e + Math.max(20000, lag * 0.6);
+      if (now >= start && now <= e + WATCH_MAX) return now - at >= WATCH_STEP;
+    }
+    return now - at >= safetyMs();
+  }
+
+  // when one airport is due, take every airport that is (nearly) due along: fewer, fuller requests
+  function isNear(s, now){
+    const at = state.at.get(s);
+    if (at == null) return true;
+    if ((state.retryAt.get(s) || 0) > now) return false;
+    const e = nextExpected(s);
+    if (e != null){
+      const lag = state.lag.get(s) ?? 120000;
+      if (now >= e + Math.max(20000, lag * 0.6) && now <= e + WATCH_MAX) return true;
+    }
+    return now - at >= safetyMs() * 0.5;
+  }
+
+  function showMissing(s){
+    state.items.delete(s);
+    state.lastRaw.set(s, "");
+    if (!$(`metar_${s}`)) return;
+    $(`qnh_${s}`).textContent = "--";
+    $(`wind_${s}`).textContent = "----";
+    $(`vis_${s}`).classList.remove("on");
+    $(`metar_${s}`).textContent = "— no station in response —";
+  }
+
+  let polling = false, pollAgain = false;
+  async function pollMetars(force = false){
+    if (polling){ pollAgain = true; return; }
+    const now = Date.now();
+    const uni = allStations();
+    const anyDue = uni.some(s => isDue(s, now));
+    if (!force && !anyDue) return;
+    const due = force
+      ? uniq([...STATIONS, ...uni.filter(s => isNear(s, now))])
+      : uni.filter(s => isNear(s, now));
+    if (!due.length) return;
+
+    polling = true;
+    setStatus("FETCH");
+    refreshBtn.disabled = true;
+    let err = null;
     try{
-      for (let i = 0; i < need.length; i += 25){
-        const data = await fetchJson(metarUrl(need.slice(i, i + 25)), { headers: { "Accept": "application/json" }, cache: "no-store" }, 2);
-        if (Array.isArray(data)) noteItems(data);
+      for (let i = 0; i < due.length; i += CHUNK){
+        const chunk = due.slice(i, i + CHUNK);
+        try{
+          const data = await fetchJson(metarUrl(chunk), { headers: { "Accept": "application/json" }, cache: "no-store" }, 2);
+          if (!Array.isArray(data)) throw new Error("Unexpected JSON shape (expected array).");
+          const t = Date.now();
+          const byId = new Map();
+          for (const item of data){
+            const sid = item?.icaoId ? String(item.icaoId).toUpperCase().trim() : null;
+            if (sid) byId.set(sid, item);
+          }
+          for (const s of chunk){
+            state.at.set(s, t);
+            state.fails.delete(s);
+            state.retryAt.delete(s);
+            const item = byId.get(s);
+            if (!item){ showMissing(s); continue; }
+            const obsSec = Number(item.obsTime);
+            if (obsSec > 0) learnSlot(s, obsSec, item);
+            state.items.set(s, item);
+            if (STATIONS.includes(s) && $(`metar_${s}`)) applyRow(s, item);
+          }
+          saveSlots();
+        } catch(e){
+          err = e;
+          const t = Date.now();
+          for (const s of chunk){
+            const n = (state.fails.get(s) || 0) + 1;
+            state.fails.set(s, n);
+            state.retryAt.set(s, t + Math.min(30000 * 2 ** (n - 1), 300000));   // 30 s, 1 m, 2 m … max 5 m
+          }
+        }
       }
-    } catch {} finally { prefetching = false; }
+      if (err){ setStatus("ERR"); showError(String(err?.message || err)); }
+      else { setStatus("OK"); clearError(); }
+    } finally {
+      polling = false;
+      refreshBtn.disabled = false;
+      if (pollAgain){ pollAgain = false; pollMetars(false); }
+    }
   }
 
   /* ---- rows ---- */
@@ -734,67 +864,29 @@ function extractRunwaysFromAtis(textLinesOrString) {
     } catch {}
   }
 
-  async function fetchMetars(){
-    clearError();
-    setStatus("FETCH");
-    refreshBtn.disabled = true;
-    const ask = [...STATIONS];
-
-    try{
-      const data = await fetchJson(metarUrl(ask), { headers: { "Accept": "application/json" }, cache: "no-store" });
-      if (!Array.isArray(data)) throw new Error("Unexpected JSON shape (expected array).");
-      noteItems(data);
-
-      // the area may have changed while the request was running
-      if (ask.join(",") !== STATIONS.join(",")) return;
-
-      const byStation = new Map();
-      for (const item of data){
-        const sid = item?.icaoId ? String(item.icaoId).toUpperCase().trim() : null;
-        if (sid) byStation.set(sid, item);
-      }
-
-      for (const s of STATIONS){
-        const item = byStation.get(s);
-
-        if (!item){
-          $(`qnh_${s}`).textContent = "--";
-          $(`wind_${s}`).textContent = "----";
-          $(`vis_${s}`).classList.remove("on");
-          $(`metar_${s}`).textContent = "— no station in response —";
-          state.items.delete(s);
-          state.lastRaw.set(s, "");
-        } else {
-          applyRow(s, item);
-        }
-      }
-
-      setStatus("OK");
-      prefetchOthers();
-    } catch(e){
-      setStatus("ERR");
-      showError(String(e?.message || e));
-    } finally {
-      refreshBtn.disabled = false;
-    }
+  let lastAtis = 0;
+  async function refreshAtis(force){
+    if (!force && Date.now() - lastAtis < 30000) return;
+    lastAtis = Date.now();
+    if (force) vatsimT = 0;                       // skip the short share window
+    await Promise.all([fetchAtisRunways(), fetchAtisLetters()]);
   }
 
-  function refreshAll(){
+  // force = true: the REFRESH button — re-check everything shown now
+  function refreshAll(force = false){
     if (!STATIONS.length){ setStatus("EMPTY"); return; }
-    fetchMetars();
-    fetchAtisRunways();
-    fetchAtisLetters();
+    pollMetars(force);
+    refreshAtis(force);
   }
 
-  function stopTimer(){
-    if (state.timer) clearInterval(state.timer);
-    state.timer = null;
+  // one light tick every 10 s decides what (if anything) is due
+  function tick(){
+    if (!autoToggle.checked) return;
+    pollMetars(false);
+    if (Date.now() - lastAtis >= 60000) refreshAtis(true);
   }
   function startTimer(){
-    stopTimer();
-    if (!autoToggle.checked) return;
-    const secs = Number(refreshSelect.value) || 60;
-    state.timer = setInterval(refreshAll, secs * 1000);
+    if (!state.timer) state.timer = setInterval(tick, 10000);
   }
 
   /* ---- arrangements (per area + airport, same storage keys as before) ---- */
@@ -886,13 +978,16 @@ function extractRunwaysFromAtis(textLinesOrString) {
         $(`wind_${s}`).textContent = fmtWind(item);
         $(`vis_${s}`).classList.toggle("on", fmtVis(item) === "LVO");
         renderMetar(s);
-        $(`metar_${s}`).classList.toggle("stale", Date.now() - (state.at.get(s) || 0) > 15000);
+        const met = $(`metar_${s}`), raw = (item.rawOb ?? "") || "", prev = state.lastRaw.get(s);
+        met.classList.toggle("changed", !!(prev && raw && prev !== raw));   // new report arrived while this area was hidden
+        state.lastRaw.set(s, raw);
+        met.classList.toggle("stale", Date.now() - (state.at.get(s) || 0) > 2 * safetyMs());
       }
       const rw = state.rwy.get(s);
       if (rw) $(`rwy_${s}`).textContent = rw;
       if (state.atis.has(s)) setAtisCell(s, state.atis.get(s));
     }
-    refreshAll();
+    refreshAll(false);            // only fetches what is due (e.g. airports never loaded yet)
     startTimer();
   }
 
@@ -1108,9 +1203,9 @@ function extractRunwaysFromAtis(textLinesOrString) {
   });
 
   /* ---- controls ---- */
-  refreshBtn.addEventListener("click", refreshAll);
-  autoToggle.addEventListener("change", startTimer);
-  refreshSelect.addEventListener("change", startTimer);
+  refreshBtn.addEventListener("click", () => refreshAll(true));
+  autoToggle.addEventListener("change", () => { if (autoToggle.checked) tick(); });
+  refreshSelect.addEventListener("change", tick);
 
   applyArea();
 </script>
