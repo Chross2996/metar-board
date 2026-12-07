@@ -148,11 +148,10 @@
     <a class="btn" id="chartsBtn" href="charts.html">CHARTS</a>
     <button class="btn" id="refreshBtn">REFRESH</button>
     <label class="chk"><input type="checkbox" id="autoToggle" checked /> AUTO</label>
-    <select id="refreshSelect" title="How often to double-check for unscheduled reports (SPECI). New routine METARs are fetched automatically when they are due.">
-      <option value="60">check 1m</option>
-      <option value="120" selected>check 2m</option>
-      <option value="300">check 5m</option>
-      <option value="600">check 10m</option>
+    <select id="refreshSelect" title="Refresh interval">
+      <option value="60" selected>60s</option>
+      <option value="120">2m</option>
+      <option value="300">5m</option>
     </select>
     <span class="sp"></span>
     <span class="pill" id="statusPill">STATUS: <b id="statusText" class="ok">IDLE</b></span>
@@ -332,9 +331,6 @@
     atis: new Map(),     // icao -> ATIS letter (only active ATIS)
     rwy: new Map(),      // icao -> runway text from ATIS
     at: new Map(),       // icao -> time (ms) of the last successful check
-    obs: new Map(),      // icao -> obsTime (s) of the newest METAR we have
-    hist: new Map(),     // icao -> recent routine minute-of-half-hour values (learned schedule)
-    lag: new Map(),      // icao -> ms between obs time and the report showing up at the API
     fails: new Map(),    // icao -> consecutive failed checks
     retryAt: new Map(),  // icao -> do not re-check before this time (ms)
   };
@@ -578,78 +574,25 @@ function extractRunwaysFromAtis(textLinesOrString) {
     return vatsimP;
   }
 
-  /* ---- METAR schedule: only ask for a report when a new one is due ----
-     Routine METARs come out at a fixed minute (e.g. :20 and :50) and show up at the API
-     a few minutes later. We learn that slot for every airport and only poll around it
-     (every 30 s until the new report arrives). In between we only double-check every few
-     minutes for unscheduled reports (SPECI). All airports of all areas share one request. */
-  const WATCH_START = 20000;         // start watching 20 s after the nominal report time
-  const WATCH_STEP = 30000;          // poll every 30 s while a routine report is due
-  const TOL = 1500;                  // timer jitter tolerance
-  const WATCH_MAX  = 15 * 60000;     // stop watching a slot 15 min after it was due
-  const SLOT_STEP  = 30 * 60000;     // routine reports: every 30 minutes
+  /* ---- METAR polling: one batched request per interval (default 60 s) ----
+     All airports of all areas share the same request, so every area is always current
+     and switching areas needs no request. The interval is never shorter than 60 s. */
   const CHUNK = 25;                  // airports per request
-  const safetyMs = () => (Number(refreshSelect.value) || 120) * 1000;
-
-  try {
-    const saved = JSON.parse(localStorage.getItem("metarBoard.slots.v1") || "{}");
-    for (const [k, v] of Object.entries(saved)) if (ICAO_RE.test(k) && Array.isArray(v)) state.hist.set(k, v.filter(n => Number.isInteger(n)).slice(-8));
-  } catch {}
-  function saveSlots(){
-    try { localStorage.setItem("metarBoard.slots.v1", JSON.stringify(Object.fromEntries(state.hist))); } catch {}
-  }
-
-  function learnSlot(s, obsSec, item){
-    if (state.obs.get(s) !== obsSec){
-      const h = state.hist.get(s) || [];
-      h.push(new Date(obsSec * 1000).getUTCMinutes() % 30);
-      while (h.length > 8) h.shift();
-      state.hist.set(s, h);
-    }
-    const rt = Date.parse(item?.receiptTime);
-    if (!isNaN(rt)){
-      const lag = rt - obsSec * 1000;
-      if (lag >= 0 && lag < 3600000) state.lag.set(s, lag);
-    }
-    state.obs.set(s, obsSec);
-  }
-
-  function slotOf(s){                  // most common minute (ties: the latest one)
-    const h = state.hist.get(s);
-    if (!h || !h.length) return null;
-    const cnt = new Map();
-    for (const m of h) cnt.set(m, (cnt.get(m) || 0) + 1);
-    let best = null, bc = 0;
-    for (const m of h){ const c = cnt.get(m); if (c >= bc){ best = m; bc = c; } }
-    return best;
-  }
-
-  function nextExpected(s){            // when the next routine report is due (ms), or null if unknown
-    const slot = slotOf(s), obs = state.obs.get(s);
-    if (slot == null || obs == null) return null;
-    const T = obs * 1000 + 60000;
-    let e = Math.floor(T / SLOT_STEP) * SLOT_STEP + slot * 60000;
-    while (e <= T) e += SLOT_STEP;
-    return e;
-  }
+  const TOL = 1500;                  // timer jitter tolerance
+  const intervalMs = () => Math.max(60, Number(refreshSelect.value) || 60) * 1000;
 
   function isDue(s, now){
     const at = state.at.get(s);
     if (at == null) return true;                              // never checked
     if ((state.retryAt.get(s) || 0) > now) return false;      // backing off after an error
-    const e = nextExpected(s);
-    if (e != null && now >= e + WATCH_START && now <= e + WATCH_MAX) return now - at >= WATCH_STEP - TOL;
-    return now - at >= safetyMs() - TOL;
+    return now - at >= intervalMs() - TOL;
   }
-
-  // when one airport is due, take every airport that is (nearly) due along: fewer, fuller requests
+  // when one airport is due, take every airport that is half way there along: fewer, fuller requests
   function isNear(s, now){
     const at = state.at.get(s);
     if (at == null) return true;
     if ((state.retryAt.get(s) || 0) > now) return false;
-    const e = nextExpected(s);
-    if (e != null && now >= e + WATCH_START && now <= e + WATCH_MAX) return true;
-    return now - at >= safetyMs() * 0.5;
+    return now - at >= intervalMs() * 0.5;
   }
 
   function showMissing(s){
@@ -696,19 +639,16 @@ function extractRunwaysFromAtis(textLinesOrString) {
             state.retryAt.delete(s);
             const item = byId.get(s);
             if (!item){ showMissing(s); continue; }
-            const obsSec = Number(item.obsTime);
-            if (obsSec > 0) learnSlot(s, obsSec, item);
             state.items.set(s, item);
             if (STATIONS.includes(s) && $(`metar_${s}`)) applyRow(s, item);
           }
-          saveSlots();
         } catch(e){
           err = e;
           const t = Date.now();
           for (const s of chunk){
             const n = (state.fails.get(s) || 0) + 1;
             state.fails.set(s, n);
-            state.retryAt.set(s, t + Math.min(30000 * 2 ** (n - 1), 300000));   // 30 s, 1 m, 2 m … max 5 m
+            state.retryAt.set(s, t + Math.min(60000 * 2 ** (n - 1), 300000));   // 1 m, 2 m, 4 m … max 5 m
           }
         }
       }
@@ -874,7 +814,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     refreshAtis(force);
   }
 
-  // one light tick every 10 s decides what (if anything) is due
+  // a light tick every 10 s checks whether the interval has passed
   function tick(){
     if (!autoToggle.checked) return;
     pollMetars(false);
@@ -976,7 +916,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
         const met = $(`metar_${s}`), raw = (item.rawOb ?? "") || "", prev = state.lastRaw.get(s);
         met.classList.toggle("changed", !!(prev && raw && prev !== raw));   // new report arrived while this area was hidden
         state.lastRaw.set(s, raw);
-        met.classList.toggle("stale", Date.now() - (state.at.get(s) || 0) > 2 * safetyMs());
+        met.classList.toggle("stale", Date.now() - (state.at.get(s) || 0) > 2 * intervalMs());
       }
       const rw = state.rwy.get(s);
       if (rw) $(`rwy_${s}`).textContent = rw;
