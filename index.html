@@ -85,11 +85,20 @@
   .panel{background:var(--panel);border:2px solid var(--edge)}
   .ph{background:var(--hdr);color:#06223a;font-weight:700;font-size:12px;text-align:center;padding:3px 6px;border-bottom:1px solid var(--edge);text-transform:uppercase;letter-spacing:.3px}
   .pb{padding:8px 10px}
-  #sectorsBody{display:grid;grid-template-columns:repeat(auto-fill,minmax(172px,1fr));gap:6px 10px;align-content:start}
-  .sec{font-family:var(--mono);font-size:clamp(15px,1.9vh,22px);font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:rgba(10,47,143,.35)}
-  .sec.on{color:var(--green)}
-  #sectorsBody.stale .sec{opacity:.5}
-  .side .panel:last-child{flex:1;display:flex;flex-direction:column}
+  .side{contain:size}                                     /* side column is exactly as tall as the airport list */
+  .side .panel:first-child{flex:0 0 calc(50% - 4px);display:flex;flex-direction:column;min-height:0}
+  .ph{position:relative}
+  .ph .edit{position:absolute;right:4px;top:50%;transform:translateY(-50%);padding:1px 8px;font-size:11px}
+  #tacBody{flex:1;min-height:0;overflow:auto;padding:0}
+  #tacView{padding:6px 0}
+  .th{background:var(--hdr);color:#06223a;font-weight:700;font-size:12px;text-align:center;padding:2px 6px;margin:6px 0 2px;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge);text-transform:uppercase;letter-spacing:.3px}
+  .th:first-child{margin-top:0}
+  .tl{font-family:var(--mono);font-size:13px;line-height:1.35;color:#0b1d2b;white-space:pre;padding:0 10px;min-height:1.35em}
+  #tacEdit{display:none;width:100%;height:100%;resize:none;border:0;border-radius:0;font-family:var(--mono);font-size:13px;line-height:1.35;white-space:pre;overflow:auto}
+  #tacBody.editing #tacView{display:none}
+  #tacBody.editing #tacEdit{display:block}
+  .tac-empty{padding:8px 10px;font-size:12px;color:#244a63}
+  .side .panel:last-child{flex:1;display:flex;flex-direction:column;min-height:0}
   .side .panel:last-child .pb{flex:1;display:flex}
   textarea#notes{width:100%;min-height:96px;resize:none;flex:1;font-family:var(--mono);font-size:12px}
   .hint{font-size:11px;color:#244a63;margin-top:6px}
@@ -123,6 +132,8 @@
     .metar{font-size:15px}
   }
   @media (max-width: 980px){
+    .side{contain:none}
+    .side .panel:first-child{flex:none;min-height:200px}
     .layout{grid-template-columns:1fr}
     .db{grid-template-columns:1fr}
   }
@@ -160,8 +171,11 @@
 
     <div class="side">
       <div class="panel">
-        <div class="ph" id="secHead">Active Sectors</div>
-        <div class="pb" id="sectorsBody"></div>
+        <div class="ph">Tactical Arrangements<button class="btn sm edit" id="tacBtn" title="Edit text and headers">EDIT</button></div>
+        <div class="pb" id="tacBody">
+          <div id="tacView"></div>
+          <textarea id="tacEdit" spellcheck="false" placeholder="# HEADER (a line starting with # becomes a header bar)&#10;Every other line is shown exactly as typed,&#10;spaces and blank lines included.&#10;&#10;# PADH&#10;BOT   EDDL in&#10;GIN   LW/LP in desc"></textarea>
+        </div>
       </div>
       <div class="panel">
         <div class="ph">Notes</div>
@@ -207,14 +221,6 @@
     </div>
 
     <div class="col full">
-      <h4>Active sectors (selected area)</h4>
-      <div class="box">
-        <input type="text" id="secInput" style="width:100%" placeholder="e.g. HAM=EDDH_APP, W=EDWW_W_CTR, EDWW_N_CTR" autocomplete="off" spellcheck="false">
-        <div class="hint">Comma or space separated. <b>LABEL=CALLSIGN</b> shows only the LABEL and turns green when that VATSIM callsign is online, e.g. HAM=EDDH_APP. Without “=” the callsign itself is shown. * works as a wildcard (EDWW_*_CTR). Press Enter or leave the field to save.</div>
-      </div>
-    </div>
-
-    <div class="col full">
       <h4>Backup / move to another browser</h4>
       <div class="box">
         <div class="row2" style="margin-top:0">
@@ -239,24 +245,19 @@
   const REFRESH_MS = 60000;          // fixed: METAR + ATIS are checked once per minute
 
   /* ------------------------------------------------------------------ */
-  /* Config: areas (tabs), airports + active sectors per area             */
+  /* Config: areas (tabs), airports + tactical text per area                */
   /* ------------------------------------------------------------------ */
   const LS_KEY = "metarBoard.config.v1";
-  // a sector is "LABEL=CALLSIGN" (shows LABEL, online when CALLSIGN is) or just "CALLSIGN" (shows it)
-  const SECTOR_RE = /^[A-Z0-9_*]{1,24}(=[A-Z0-9_*]{2,24})?$/;
-  const parseSector = (t) => { const [a, b] = String(t).split("="); return { label: a, match: b || a }; };
-  const parseSectorText = (text) => uniq(String(text || "").toUpperCase().replace(/\s*=\s*/g, "=")
-    .split(/[^A-Z0-9_*=]+/).filter(t => SECTOR_RE.test(t)));
-  const ICAO_RE = /^[A-Z0-9]{4}$/;
+    const ICAO_RE = /^[A-Z0-9]{4}$/;
 
   function defaultConfig(){
     return {
       version: 1,
       active: "EBG_NORD",
       areas: [
-        { id:"EBG_NORD",  name:"EBG NORD",  stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","ETNS","ETNH","ETMN","ETNT"], sectors:[] },
-        { id:"EBG_SUED",  name:"EBG SUED",  stations:["EDDV","EDVE","EDVK","EDDW","EDDG","EDDP","ETNW","ETHB","ETHC","ETSH"], sectors:[] },
-        { id:"EDWW_WEST", name:"EDWW WEST", stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","EDVE","EDVK","EDDP"], sectors:[] },
+        { id:"EBG_NORD",  name:"EBG NORD",  stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","ETNS","ETNH","ETMN","ETNT"], tactical:"" },
+        { id:"EBG_SUED",  name:"EBG SUED",  stations:["EDDV","EDVE","EDVK","EDDW","EDDG","EDDP","ETNW","ETHB","ETHC","ETSH"], tactical:"" },
+        { id:"EDWW_WEST", name:"EDWW WEST", stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","EDVE","EDVK","EDDP"], tactical:"" },
       ],
     };
   }
@@ -279,9 +280,8 @@
       const name = String(a.name || "").trim().slice(0, 24) || id;
       const stations = uniq((Array.isArray(a.stations) ? a.stations : [])
         .map(s => String(s).toUpperCase().trim()).filter(s => ICAO_RE.test(s)));
-      const sectors = uniq((Array.isArray(a.sectors) ? a.sectors : [])
-        .map(t => String(t).toUpperCase().replace(/\s*=\s*/g, "=").trim()).filter(t => SECTOR_RE.test(t))).slice(0, 40);
-      areas.push({ id, name, stations, sectors });
+      const tactical = typeof a.tactical === "string" ? a.tactical.slice(0, 6000) : "";
+      areas.push({ id, name, stations, tactical });
     }
     if (!areas.length) return null;
 
@@ -844,7 +844,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (!STATIONS.length){ setStatus("EMPTY"); return; }
     pollMetars(force);
     refreshAtis(force);
-    refreshSectors(force);
   }
 
   // a light tick every 10 s checks whether 60 s have passed; nothing is fetched while the tab is hidden
@@ -852,7 +851,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (document.hidden) return;
     pollMetars(false);
     if (Date.now() - lastAtis >= REFRESH_MS) refreshAtis(true);
-    if (Date.now() - sec.last >= REFRESH_MS) refreshSectors(true);
   }
   function startTimer(){
     if (!state.timer) state.timer = setInterval(tick, 10000);
@@ -860,66 +858,37 @@ function extractRunwaysFromAtis(textLinesOrString) {
   // coming back to the tab: catch up at once if the data is older than 60 s
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 
-  /* ---- active sectors: VATSIM controller callsigns, online = green, offline = grey ---- */
-  const SEC_URL = "https://data.vatsim.net/v3/vatsim-data.json";
-  const sec = { online: new Set(), ok: false, fails: 0, last: 0, busy: false };
-  const secRegex = (id) => id.includes("*")
-    ? new RegExp("^" + id.replace(/[^A-Z0-9_*]/g, "").replace(/\*/g, "[A-Z0-9_]*") + "$")
-    : null;
-  const anySectors = () => config.areas.some(a => a.sectors.length);
-  const isSectorOnline = (id) => {
-    if (sec.online.has(id)) return true;
-    const re = secRegex(id);
-    if (!re) return false;
-    for (const cs of sec.online) if (re.test(cs)) return true;
-    return false;
-  };
-
-  function renderSectors(){
-    const area = activeArea();
-    const body = $("sectorsBody");
-    body.innerHTML = "";
-    body.classList.toggle("stale", sec.fails >= 3);        // no fresh data for a few minutes
-    if (!area.sectors.length){
-      body.style.display = "block";
-      body.innerHTML = '<div class="hint" style="margin:0">No sectors defined. Open ⚙ AREAS to add some.</div>';
+  /* ---- tactical arrangements: free text per area. "# text" = header bar, everything else exactly as typed ---- */
+  const tacBody = $("tacBody"), tacView = $("tacView"), tacEdit = $("tacEdit"), tacBtn = $("tacBtn");
+  function renderTactical(){
+    tacView.innerHTML = "";
+    const txt = activeArea().tactical || "";
+    if (!txt.trim()){
+      const e = document.createElement("div"); e.className = "tac-empty";
+      e.textContent = "Nothing defined. Press EDIT to add headers and text.";
+      tacView.appendChild(e);
       return;
     }
-    body.style.display = "";
-    for (const t of area.sectors){
-      const { label, match } = parseSector(t);
+    for (const line of txt.replace(/\r/g, "").split("\n")){
       const d = document.createElement("div");
-      d.className = "sec" + (sec.ok && isSectorOnline(match) ? " on" : "");
-      d.textContent = label;
-      d.title = `${label}${match !== label ? " = " + match : ""} — ${d.classList.contains("on") ? "online" : "offline"}`;
-      body.appendChild(d);
+      const m = line.match(/^\s*#+\s?(.*)$/);
+      if (m){ d.className = "th"; d.textContent = m[1].trim(); }
+      else { d.className = "tl"; d.textContent = line; }
+      tacView.appendChild(d);
     }
   }
-
-  async function refreshSectors(force){
-    if (!anySectors() || sec.busy) return;
-    if (!force && Date.now() - sec.last < 30000) return;
-    sec.busy = true; sec.last = Date.now();
-    try{
-      let data = null;
-      try{
-        data = await fetchJson(SEC_URL, { cache: "no-store" }, 2);
-        if (!Array.isArray(data?.controllers)) throw new Error("shape");
-      } catch {
-        data = await fetchJson(`${API_BASE}/vatsim?_=${Date.now()}`, { cache: "no-store" }, 1).catch(() => null);
-      }
-      if (Array.isArray(data?.controllers)){
-        // observers (facility 0) are not controlling anything
-        sec.online = new Set(data.controllers
-          .filter(c => Number(c?.facility) > 0)
-          .map(c => String(c?.callsign || "").toUpperCase().trim()).filter(Boolean));
-        sec.ok = true; sec.fails = 0;
-      } else sec.fails++;
-    } finally {
-      sec.busy = false;
-      renderSectors();
-    }
+  function setTacEditing(on){
+    tacBody.classList.toggle("editing", on);
+    tacBtn.textContent = on ? "DONE" : "EDIT";
+    if (on){ tacEdit.value = activeArea().tactical || ""; tacEdit.focus(); }
+    else renderTactical();
   }
+  tacBtn.addEventListener("click", () => setTacEditing(!tacBody.classList.contains("editing")));
+  tacEdit.addEventListener("input", () => {
+    activeArea().tactical = tacEdit.value.slice(0, 6000);
+    saveConfig();
+  });
+  tacEdit.addEventListener("keydown", (e) => { if (e.key === "Escape") setTacEditing(false); });
 
   /* ---- notes (per area) ---- */
   const notesEl = $("notes");
@@ -961,7 +930,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     document.title = `METAR Board — ${a.name}`;
     renderTabs();
     ensureRows();
-    renderSectors();
+    setTacEditing(false);
     renderNotes();
     // paint cached data right away (dimmed if old); the refresh below replaces it
     for (const s of STATIONS){
@@ -997,7 +966,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
   function createArea(copyFrom){
     let n = config.areas.length + 1;
     let name = copyFrom ? `${copyFrom.name} COPY`.slice(0, 24) : `AREA ${n}`;
-    const a = { id: newId(), name, stations: copyFrom ? [...copyFrom.stations] : [], sectors: copyFrom ? [...copyFrom.sectors] : [] };
+    const a = { id: newId(), name, stations: copyFrom ? [...copyFrom.stations] : [], tactical: copyFrom ? copyFrom.tactical : "" };
     config.areas.push(a);
     config.active = a.id;
     saveConfig();
@@ -1076,7 +1045,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
       sl.appendChild(line);
     });
 
-    $("secInput").value = a.sectors.join(", ");
   }
 
   $("areasBtn").addEventListener("click", () => openSettings());
@@ -1160,19 +1128,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
   }
   $("stAddBtn").addEventListener("click", addStations);
   $("stAdd").addEventListener("keydown", (e) => { if (e.key === "Enter"){ e.preventDefault(); addStations(); } });
-
-  function saveSectors(){
-    const a = editArea();
-    const had = anySectors();
-    a.sectors = parseSectorText($("secInput").value).slice(0, 40);
-    saveConfig();
-    $("secInput").value = a.sectors.join(", ");
-    if (a.id === config.active) renderSectors();
-    if (!had && anySectors()) refreshSectors(true);
-    else if (a.id === config.active && anySectors() && !sec.ok) refreshSectors(true);
-  }
-  $("secInput").addEventListener("change", saveSectors);
-  $("secInput").addEventListener("keydown", (e) => { if (e.key === "Enter"){ e.preventDefault(); saveSectors(); } });
 
   $("exportBtn").addEventListener("click", async () => {
     const box = $("ioBox"), m = $("ioMsg");
