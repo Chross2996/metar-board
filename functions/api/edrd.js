@@ -14,7 +14,7 @@ export async function onRequestGet(context) {
   let up;
   try {
     up = await fetch(UPSTREAM, {
-      headers: { "User-Agent": "metar-board (https://metar-board.pages.dev)", "Accept": "application/json" },
+      headers: { "User-Agent": "metar-board/1.0", "Accept": "application/json" },
       cf: { cacheTtl: TTL, cacheEverything: true },
     });
   } catch (e) {
