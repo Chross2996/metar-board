@@ -150,8 +150,8 @@
     <label class="chk"><input type="checkbox" id="autoToggle" checked /> AUTO</label>
     <select id="refreshSelect" title="How often to double-check for unscheduled reports (SPECI). New routine METARs are fetched automatically when they are due.">
       <option value="60">check 1m</option>
-      <option value="120">check 2m</option>
-      <option value="300" selected>check 5m</option>
+      <option value="120" selected>check 2m</option>
+      <option value="300">check 5m</option>
       <option value="600">check 10m</option>
     </select>
     <span class="sp"></span>
@@ -583,11 +583,13 @@ function extractRunwaysFromAtis(textLinesOrString) {
      a few minutes later. We learn that slot for every airport and only poll around it
      (every 30 s until the new report arrives). In between we only double-check every few
      minutes for unscheduled reports (SPECI). All airports of all areas share one request. */
+  const WATCH_START = 20000;         // start watching 20 s after the nominal report time
   const WATCH_STEP = 30000;          // poll every 30 s while a routine report is due
+  const TOL = 1500;                  // timer jitter tolerance
   const WATCH_MAX  = 15 * 60000;     // stop watching a slot 15 min after it was due
   const SLOT_STEP  = 30 * 60000;     // routine reports: every 30 minutes
   const CHUNK = 25;                  // airports per request
-  const safetyMs = () => (Number(refreshSelect.value) || 300) * 1000;
+  const safetyMs = () => (Number(refreshSelect.value) || 120) * 1000;
 
   try {
     const saved = JSON.parse(localStorage.getItem("metarBoard.slots.v1") || "{}");
@@ -636,12 +638,8 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (at == null) return true;                              // never checked
     if ((state.retryAt.get(s) || 0) > now) return false;      // backing off after an error
     const e = nextExpected(s);
-    if (e != null){
-      const lag = state.lag.get(s) ?? 120000;
-      const start = e + Math.max(20000, lag * 0.6);
-      if (now >= start && now <= e + WATCH_MAX) return now - at >= WATCH_STEP;
-    }
-    return now - at >= safetyMs();
+    if (e != null && now >= e + WATCH_START && now <= e + WATCH_MAX) return now - at >= WATCH_STEP - TOL;
+    return now - at >= safetyMs() - TOL;
   }
 
   // when one airport is due, take every airport that is (nearly) due along: fewer, fuller requests
@@ -650,10 +648,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (at == null) return true;
     if ((state.retryAt.get(s) || 0) > now) return false;
     const e = nextExpected(s);
-    if (e != null){
-      const lag = state.lag.get(s) ?? 120000;
-      if (now >= e + Math.max(20000, lag * 0.6) && now <= e + WATCH_MAX) return true;
-    }
+    if (e != null && now >= e + WATCH_START && now <= e + WATCH_MAX) return true;
     return now - at >= safetyMs() * 0.5;
   }
 
@@ -689,7 +684,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
         try{
           const data = await fetchJson(metarUrl(chunk), { headers: { "Accept": "application/json" }, cache: "no-store" }, 2);
           if (!Array.isArray(data)) throw new Error("Unexpected JSON shape (expected array).");
-          const t = Date.now();
+          const t = now;               // time the check started
           const byId = new Map();
           for (const item of data){
             const sid = item?.icaoId ? String(item.icaoId).toUpperCase().trim() : null;
