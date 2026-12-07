@@ -644,7 +644,15 @@ function extractRunwaysFromAtis(textLinesOrString) {
   }
 
   // one METAR request for a chunk of airports: direct first, proxy as fallback
+  // aviationweather.gov (same source as ATCISS) through our cached /api/metar function first;
+  // metar.vatsim.net directly, then the old proxy, only if that fails
   async function fetchMetarChunk(ids){
+    try{
+      const d = await fetchJson(`/api/metar?ids=${ids.map(encodeURIComponent).join(",")}`, { cache: "no-store" }, 1);
+      if (!Array.isArray(d)) throw new Error("Unexpected JSON shape (expected array).");
+      if (!d.length && ids.length >= 3) throw new Error("Empty answer.");
+      return d.filter(x => x && x.icaoId && x.rawOb);
+    } catch {}
     try{
       const d = await fetchJson(directMetarUrl(ids), { cache: "no-store" }, 2);
       if (!Array.isArray(d)) throw new Error("Unexpected JSON shape (expected array).");
