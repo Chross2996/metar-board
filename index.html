@@ -236,9 +236,8 @@
     <div class="col full">
       <h4>EDR/D (selected area)</h4>
       <div class="box">
-        <div id="edrdList"></div>
-        <div class="row2" style="margin-top:0"><button class="btn sm" id="edrdAdd">+ ADD AREA</button></div>
-        <div class="hint">Always listed at the bottom left. Shows “Not Active”, or “Active, times, altitudes” while the current UTC time is inside the times you type (e.g. 0700-1500Z, or MON-FRI 0800-1600Z). Times without hh-hh digits are just displayed.</div>
+        <input type="text" id="edrdInput" style="width:100%" placeholder="Names as in the feed, e.g. ED-R136B ED-D44" autocomplete="off" spellcheck="false">
+        <div class="hint">Comma or space separated, * works as a wildcard, the ED- prefix is optional. Every name is always listed at the bottom left: “Not Active”, or “Active, times, altitudes” (from atciss.vatsim-germany.org, UTC) while its window is running. Press Enter or leave the field to save.</div>
       </div>
     </div>
 
@@ -340,8 +339,7 @@
       const stations = uniq((Array.isArray(a.stations) ? a.stations : [])
         .map(s => String(s).toUpperCase().trim()).filter(s => ICAO_RE.test(s)));
       const tactical = sanitizeTactical(a.tactical);
-      const edrd = (Array.isArray(a.edrd) ? a.edrd : []).filter(x => x && typeof x === "object")
-        .map(x => ({ n: String(x.n ?? "").replace(/[\r\n]+/g, " ").slice(0, 40), a: String(x.a ?? "").replace(/[\r\n]+/g, " ").slice(0, 40), t: String(x.t ?? "").replace(/[\r\n]+/g, " ").slice(0, 60) })).slice(0, 30);
+      const edrd = parseTraNames((Array.isArray(a.edrd) ? a.edrd : []).map(x => (x && typeof x === "object") ? x.n : x).join(" ")).slice(0, 40);
       const tra = parseTraNames((Array.isArray(a.tra) ? a.tra : []).join(" ")).slice(0, 40);
       areas.push({ id, name, stations, tactical, edrd, tra });
     }
@@ -907,6 +905,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     pollMetars(force);
     refreshAtis(force);
     refreshTra(force);
+    refreshEdr(force);
   }
 
   // a light tick every 10 s checks whether 60 s have passed; nothing is fetched while the tab is hidden
@@ -915,6 +914,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     pollMetars(false);
     if (Date.now() - lastAtis >= REFRESH_MS) refreshAtis(true);
     if (Date.now() - tra.last >= REFRESH_MS) refreshTra(true);
+    if (Date.now() - edr.last >= REFRESH_MS) refreshEdr(true);
   }
   function startTimer(){
     if (!state.timer) state.timer = setInterval(tick, 10000);
@@ -949,6 +949,9 @@ function extractRunwaysFromAtis(textLinesOrString) {
   const TRA_URL = "/api/tra";
   const tra = { entries: [], ok: false, fails: 0, last: 0, busy: false };
   const anyTra = () => config.areas.some(a => a.tra.length);
+  const EDR_URL = "/api/edrd";
+  const edr = { entries: [], valid: null, ok: false, fails: 0, last: 0, busy: false };
+  const anyEdr = () => config.areas.some(a => a.edrd.length);
 
   // one line: NAME  Not Active   or   NAME  Active, times, altitudes
   function entEl(name, on, times, alt, note){
@@ -995,30 +998,43 @@ function extractRunwaysFromAtis(textLinesOrString) {
     ? new RegExp("^" + pat.replace(/[.\-]/g, "\\$&").replace(/\*/g, ".*") + "$").test(name)
     : pat === name;
 
-  const DAYS = ["SUN","MON","TUE","WED","THU","FRI","SAT"];
-  // typed EDR/D times like "0700-1500Z" or "MON-FRI 0800-1600Z, 1700-1800Z" -> is it active right now (UTC)? null = cannot tell
-  function edrdActive(text, now){
-    const t = String(text || "").toUpperCase();
-    const wins = [...t.matchAll(/(\d{4})\s*[-–]\s*(\d{4})/g)].map(m => [parseInt(m[1], 10), parseInt(m[2], 10)]);
-    if (!wins.length) return null;
-    const u = new Date(now), hm = u.getUTCHours() * 100 + u.getUTCMinutes(), dow = u.getUTCDay();
-    const dm = t.match(/\b(MON|TUE|WED|THU|FRI|SAT|SUN)\b(?:\s*[-–]\s*\b(MON|TUE|WED|THU|FRI|SAT|SUN)\b)?/);
-    if (dm){
-      const a = DAYS.indexOf(dm[1]), z = dm[2] ? DAYS.indexOf(dm[2]) : a;
-      const inDays = a <= z ? (dow >= a && dow <= z) : (dow >= a || dow <= z);
-      if (!inDays) return false;
+  // atciss feed: {notice_info:{valid_wef,valid_til}, areas:[{name,minimum_fl,maximum_fl,start_time,end_time}]}, times UTC
+  const secOf = (t) => { const m = /^(\d\d):(\d\d)/.exec(String(t || "")); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+  function parseEdr(j){
+    const ni = j.notice_info || {};
+    const out = [];
+    for (const x of (Array.isArray(j.areas) ? j.areas : [])){
+      const t1 = secOf(x.start_time), t2 = secOf(x.end_time);
+      if (!x || typeof x.name !== "string" || t1 == null || t2 == null) continue;
+      out.push({ name: x.name.toUpperCase(), t1, t2, lo: Number(x.minimum_fl), hi: Number(x.maximum_fl) });
     }
-    return wins.some(([s1, e1]) => s1 <= e1 ? (hm >= s1 && hm < e1) : (hm >= s1 || hm < e1));
+    const w = Date.parse((ni.valid_wef || "") + "Z"), t = Date.parse((ni.valid_til || "") + "Z");
+    return { entries: out, valid: isFinite(w) && isFinite(t) ? [w, t] : null };
   }
+  function edrStatus(e, now){
+    if (edr.valid && (now < edr.valid[0] || now >= edr.valid[1])) return false;
+    const u = new Date(now), m = u.getUTCHours() * 60 + u.getUTCMinutes();
+    if (e.t1 === e.t2) return true;                                    // same start and end = whole day
+    return e.t1 < e.t2 ? (m >= e.t1 && m < e.t2) : (m >= e.t1 || m < e.t2);
+  }
+  const edrMatch = (pat, name) => traMatch(pat, name) || (!pat.startsWith("ED-") && traMatch("ED-" + pat, name));
+  const fmtFl = (fl) => !isFinite(fl) ? "" : fl <= 0 ? "GND" : "FL" + String(Math.round(fl)).padStart(3, "0");
+  const fmtMin = (m) => String(Math.floor(m / 60)).padStart(2, "0") + String(m % 60).padStart(2, "0");
 
   function renderBottom(){
     const area = activeArea(), now = Date.now();
     const eb = $("edrdBody"); eb.innerHTML = "";
-    const list = area.edrd.filter(x => x.n.trim());
-    if (!list.length) eb.appendChild(noneEl("Nothing defined. Add areas under ⚙ AREAS → EDR/D."));
-    for (const x of list){
-      const st = edrdActive(x.t, now);
-      eb.appendChild(entEl(x.n.trim(), st === true, x.t.trim(), x.a.trim(), st === null ? `${x.t.trim() || "—"}${x.a.trim() ? ", " + x.a.trim() : ""}` : ""));
+    if (!area.edrd.length) eb.appendChild(noneEl("Nothing defined. Add names under ⚙ AREAS → EDR/D."));
+    eb.classList.toggle("stale", edr.fails >= 3);
+    for (const pat of area.edrd){
+      if (!edr.ok){ eb.appendChild(entEl(pat, false, "", "", edr.fails ? "No data" : "Loading…")); continue; }
+      const seen = new Set(); let n = 0;
+      for (const e of edr.entries){
+        if (!edrMatch(pat, e.name) || !edrStatus(e, now)) continue;
+        const key = `${e.name}|${e.t1}|${e.t2}|${e.lo}|${e.hi}`; if (seen.has(key)) continue; seen.add(key);
+        eb.appendChild(entEl(e.name, true, `${fmtMin(e.t1)}-${fmtMin(e.t2)}Z`, `${fmtFl(e.lo)}-${fmtFl(e.hi)}`)); n++;
+      }
+      if (!n) eb.appendChild(entEl(pat, false));
     }
 
     const tb = $("traBody"); tb.innerHTML = "";
@@ -1034,6 +1050,20 @@ function extractRunwaysFromAtis(textLinesOrString) {
       }
       if (!n) tb.appendChild(entEl(pat, false));
     }
+  }
+
+  async function refreshEdr(force){
+    if (!anyEdr() || edr.busy) return;
+    if (!force && Date.now() - edr.last < 30000) return;
+    edr.busy = true; edr.last = Date.now();
+    try{
+      const res = await fetch(EDR_URL, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const j = await res.json();
+      if (!j || !Array.isArray(j.areas)) throw new Error("not an EDR/D feed");
+      Object.assign(edr, parseEdr(j), { ok: true, fails: 0 });
+    } catch { edr.fails++; }
+    finally { edr.busy = false; renderBottom(); }
   }
 
   async function refreshTra(force){
@@ -1127,7 +1157,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
   function createArea(copyFrom){
     let n = config.areas.length + 1;
     let name = copyFrom ? `${copyFrom.name} COPY`.slice(0, 24) : `AREA ${n}`;
-    const a = { id: newId(), name, stations: copyFrom ? [...copyFrom.stations] : [], tactical: copyFrom ? copyFrom.tactical.map(x => ({ ...x })) : [], edrd: copyFrom ? copyFrom.edrd.map(x => ({ ...x })) : [], tra: copyFrom ? [...copyFrom.tra] : [] };
+    const a = { id: newId(), name, stations: copyFrom ? [...copyFrom.stations] : [], tactical: copyFrom ? copyFrom.tactical.map(x => ({ ...x })) : [], edrd: copyFrom ? [...copyFrom.edrd] : [], tra: copyFrom ? [...copyFrom.tra] : [] };
     config.areas.push(a);
     config.active = a.id;
     saveConfig();
@@ -1190,7 +1220,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     const sl = $("stList");
     sl.innerHTML = "";
     renderTacSettings();
-    renderEdrdSettings();
+    $("edrdInput").value = a.edrd.join(", ");
     $("traInput").value = a.tra.join(", ");
     if (!a.stations.length){
       sl.innerHTML = '<div class="hint">No airports yet — add some below.</div>';
@@ -1211,36 +1241,17 @@ function extractRunwaysFromAtis(textLinesOrString) {
 
   }
 
-  function renderEdrdSettings(){
-    const a = editArea(), box = $("edrdList");
-    box.innerHTML = "";
-    if (!a.edrd.length) box.innerHTML = '<div class="hint" style="margin:0 0 6px">No areas yet. Press + ADD AREA.</div>';
-    const live = () => { saveConfig(); if (a.id === config.active) renderBottom(); };
-    a.edrd.forEach((x, i) => {
-      const row = document.createElement("div"); row.className = "edrdrow";
-      const mk = (key, ph, max) => {
-        const inp = document.createElement("input"); inp.type = "text"; inp.maxLength = max; inp.placeholder = ph; inp.value = x[key];
-        inp.addEventListener("input", () => { x[key] = inp.value; live(); });
-        return inp;
-      };
-      const up = document.createElement("button"); up.className = "btn sm"; up.textContent = "▲";
-      up.addEventListener("click", () => { if (moveItem(a.edrd, i, -1)){ live(); renderEdrdSettings(); } });
-      const dn = document.createElement("button"); dn.className = "btn sm"; dn.textContent = "▼";
-      dn.addEventListener("click", () => { if (moveItem(a.edrd, i, +1)){ live(); renderEdrdSettings(); } });
-      const rm = document.createElement("button"); rm.className = "btn sm danger"; rm.textContent = "✕";
-      rm.addEventListener("click", () => { a.edrd.splice(i, 1); live(); renderEdrdSettings(); });
-      row.append(mk("n", "Area name, e.g. EDR-205", 40), mk("a", "Altitudes, e.g. GND-FL100", 40), mk("t", "Times, e.g. 0700-1500Z", 60), up, dn, rm);
-      box.appendChild(row);
-    });
-    $("edrdAdd").disabled = a.edrd.length >= 30;
-  }
-  $("edrdAdd").addEventListener("click", () => {
+  function saveEdr(){
     const a = editArea();
-    if (a.edrd.length >= 30) return;
-    a.edrd.push({ n: "", a: "", t: "" });
-    saveConfig(); renderEdrdSettings();
-    const f = document.querySelector("#edrdList .edrdrow:last-child input"); if (f) f.focus();
-  });
+    const had = anyEdr();
+    a.edrd = parseTraNames($("edrdInput").value).slice(0, 40);
+    saveConfig();
+    $("edrdInput").value = a.edrd.join(", ");
+    if (a.id === config.active) renderBottom();
+    if (anyEdr() && (!had || !edr.ok)) refreshEdr(true);
+  }
+  $("edrdInput").addEventListener("change", saveEdr);
+  $("edrdInput").addEventListener("keydown", (e) => { if (e.key === "Enter"){ e.preventDefault(); saveEdr(); } });
 
   function saveTra(){
     const a = editArea();
