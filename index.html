@@ -77,7 +77,7 @@
   .row:last-child{border-bottom:0}
   .icao{font-size:clamp(21px,2.45vh,34px);line-height:1.02;color:#000;letter-spacing:.5px}
   .c-icao .icao{display:flex;align-items:baseline}
-  .xl{display:flex;align-items:center;gap:14px;margin-top:2px;font-size:13px;font-weight:700;min-height:0}
+  .xl{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;margin-top:2px;font-size:13px;font-weight:700;min-height:0}
   .xl:empty{display:none}
   .xmc{font-size:1em;letter-spacing:.5px}
   .xmc.VMC{color:#244a63}
@@ -835,7 +835,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
       <div class="c-icao"><div class="icao">${station}</div><div class="rwy" id="rwy_${station}">--</div></div>
       <div class="c-atis" id="atis_${station}"><span class="atisoff">-</span></div>
       <div class="c-qnh"><div class="qw"><div class="qrow"><div class="qnh" id="qnh_${station}">--</div><span class="tlv" id="tl_${station}"></span></div><div class="wind" id="wind_${station}">----</div></div></div>
-      <div class="c-met"><div class="metar" id="metar_${station}">Loading…</div><div class="xl"><span class="xmc" id="xmc_${station}"></span><span id="cc_${station}"></span></div><div class="nt" id="nt_${station}"></div></div>`;
+      <div class="c-met"><div class="metar" id="metar_${station}">Loading…</div><div class="xl"><span class="xmc" id="xmc_${station}"></span><span id="cc_${station}"></span><div class="nt" id="nt_${station}"></div></div></div>`;
     return row;
   }
 
