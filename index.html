@@ -81,6 +81,9 @@
   .metar{font-family:var(--mono);font-size:12px;line-height:1.3;color:#0b1d2b;white-space:pre-wrap;word-break:break-word}
   .metar .tag{color:var(--red);font-weight:700}
   .metar.stale{opacity:.55}
+  .nt{font-family:var(--mono);font-size:12px;line-height:1.3;color:var(--red);font-weight:700;margin-top:2px;word-break:break-word}
+  .nt:empty{display:none}
+  .nt div{margin-top:1px}
   .metar.changed{background:#fff3a8;outline:1px solid #d9b800}
   .hl{background:#fff3a8;outline:1px solid #d9b800}
   .qnh.hl,.wind.hl,.rwy.hl{width:fit-content}
@@ -761,7 +764,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
       <div class="c-icao"><div class="icao">${station}<span class="xmc" id="xmc_${station}"></span></div><div class="rwy" id="rwy_${station}">--</div></div>
       <div class="c-atis" id="atis_${station}"><span class="atisoff">-</span></div>
       <div class="c-qnh"><div class="qnh" id="qnh_${station}">--</div><div class="wind" id="wind_${station}">----</div></div>
-      <div class="c-met"><div class="metar" id="metar_${station}">Loading…</div></div>`;
+      <div class="c-met"><div class="metar" id="metar_${station}">Loading…</div><div class="nt" id="nt_${station}"></div></div>`;
     return row;
   }
 
@@ -971,6 +974,8 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (Date.now() - tra.last >= REFRESH_MS) refreshTra(true);
     if (Date.now() - sync.last >= REFRESH_MS) syncPull();
     if (Date.now() - online.last >= REFRESH_MS) refreshOnline();
+    if (Date.now() - notam.last >= 600000) refreshNotam();
+    renderNotams();
   }
   function startTimer(){
     if (!state.timer) state.timer = setInterval(tick, 10000);
@@ -1100,6 +1105,49 @@ function extractRunwaysFromAtis(textLinesOrString) {
       online.ok = true; online.fails = 0;
     } catch { online.fails++; if (online.fails >= 3) online.ok = false; }
     finally { online.busy = false; renderOnline(); }
+  }
+
+  /* ---- critical NOTAMs (runway / aerodrome closed, ILS U/S) shown in red under the METAR ---- */
+  const notam = { list: [], ok: false, last: 0, busy: false, key: "" };
+  function notamActive(n, now){
+    if (n.start && n.start > now) return false;
+    if (n.end && n.end < now) return false;
+    const m = String(n.schedule || "").match(/^\s*DAILY\s+(\d{4})-(\d{4})\s*$/);   // simple daily window; anything more complex is shown
+    if (m){
+      const d = new Date(now), cur = d.getUTCHours() * 60 + d.getUTCMinutes();
+      const a = +m[1].slice(0, 2) * 60 + +m[1].slice(2), b = +m[2].slice(0, 2) * 60 + +m[2].slice(2);
+      return a <= b ? cur >= a && cur < b : cur >= a || cur < b;
+    }
+    return true;
+  }
+  function renderNotams(){
+    const now = Date.now();
+    for (const s of STATIONS){
+      const el = $(`nt_${s}`); if (!el) continue;
+      el.innerHTML = "";
+      const seen = new Set();
+      for (const n of notam.list){
+        if (n.loc !== s || seen.has(n.id) || !notamActive(n, now)) continue;
+        seen.add(n.id);
+        const d = document.createElement("div");
+        d.textContent = n.text;
+        d.title = `${n.id}  ${n.schedule || ""}`.trim();
+        el.appendChild(d);
+      }
+    }
+  }
+  async function refreshNotam(){
+    const key = STATIONS.join(",");
+    if (notam.busy || !key) return;
+    notam.busy = true; notam.last = Date.now(); notam.key = key;
+    try{
+      const res = await fetch(`/api/notam?loc=${key}`, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const j = await res.json();
+      if (!j || !j.ok || !Array.isArray(j.notams)) throw new Error("bad");
+      notam.list = j.notams; notam.ok = true;
+    } catch { /* keep the previous list */ }
+    finally { notam.busy = false; renderNotams(); }
   }
 
   async function refreshTra(force){
@@ -1233,6 +1281,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     renderTactical();
     renderBottom();
     renderOnline();
+    renderNotams(); if (notam.key !== STATIONS.join(",") || Date.now() - notam.last > 600000) refreshNotam();
     renderNotes();
     // paint cached data right away (dimmed if old); the refresh below replaces it
     for (const s of STATIONS){
