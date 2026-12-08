@@ -127,6 +127,20 @@
   .foot{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:6px 10px;background:var(--bar-dark);color:#e8f6ff;font-family:var(--mono);font-size:11px;border-top:2px solid var(--edge)}
   .foot span{color:#fff}
 
+  /* LoA / LoP viewer */
+  dialog#loa{width:96vw;height:94vh;max-width:none;max-height:none;padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
+  dialog#loa[open]{display:flex;flex-direction:column}
+  dialog#loa::backdrop{background:rgba(0,30,60,.55)}
+  .loab{flex:1;min-height:0;display:grid;grid-template-columns:300px minmax(0,1fr)}
+  .loal{display:flex;flex-direction:column;min-height:0;border-right:2px solid var(--edge)}
+  .loal input{margin:6px;width:calc(100% - 12px)}
+  #loaList{flex:1;overflow:auto}
+  #loaList .g{background:var(--hdr);color:#06223a;font-weight:700;font-size:11px;padding:2px 8px;text-transform:uppercase}
+  #loaList button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #8fb0c3;background:transparent;padding:5px 8px;font:12px var(--sans);color:var(--ink);cursor:pointer}
+  #loaList button:hover{background:#d3e9f5} #loaList button.sel{background:#0a5fb5;color:#fff}
+  #loaList button small{display:block;opacity:.7;font-size:10px}
+  #loaFrame{width:100%;height:100%;border:0;background:#fff}
+  @media (max-width:980px){.loab{grid-template-columns:1fr;grid-template-rows:200px 1fr}.loal{border-right:0;border-bottom:2px solid var(--edge)}}
   /* settings dialog */
   dialog#settings{width:min(780px,96vw);max-height:92vh;padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
   dialog#settings::backdrop{background:rgba(0,30,60,.55)}
@@ -178,6 +192,7 @@
 
   <div class="toolbar">
     <a class="btn" id="chartsBtn" href="charts.html">CHARTS</a>
+    <button class="btn" id="loaBtn">LOA</button>
     <a class="btn" id="flowBtn" href="https://cdm.vatsimspain.es/atm/index.php" target="_blank" rel="noopener">FLOW</a>
     <button class="btn" id="refreshBtn">REFRESH</button>
     <span class="sp"></span>
@@ -213,6 +228,14 @@
     <div>Tip: hard refresh with <span>Ctrl+F5</span> after updating</div>
   </div>
 </div>
+
+<dialog id="loa">
+  <div class="dh"><span>LETTERS OF AGREEMENT / PROCEDURES</span><button class="btn sm" id="loaClose">✕</button></div>
+  <div class="loab">
+    <div class="loal"><input type="text" id="loaFilter" placeholder="Filter (e.g. EDWW, EDGG, EHAA)" autocomplete="off"><div id="loaList"></div></div>
+    <iframe id="loaFrame" title="Document"></iframe>
+  </div>
+</dialog>
 
 <dialog id="settings">
   <div class="dh"><span>AREAS &amp; AIRPORTS</span><button class="btn sm" id="dClose">✕</button></div>
@@ -1538,6 +1561,37 @@ function extractRunwaysFromAtis(textLinesOrString) {
     m.className = "msg okm";
     m.textContent = `Imported ${config.areas.length} area(s).`;
   });
+
+  /* ---- LoA / LoP viewer: PDFs from VATGER-Nav/loa, hosted under /docs ---- */
+  const loaDlg = $("loa");
+  let loaDocs = null, loaSel = "";
+  function loaRender(){
+    const q = $("loaFilter").value.trim().toLowerCase(), box = $("loaList"); box.innerHTML = "";
+    let last = "";
+    for (const d of loaDocs){
+      if (q && !(d.n + " " + d.f).toLowerCase().includes(q)) continue;
+      const g = d.f.startsWith("LOP") ? "Letters of Procedure" : "Letters of Agreement";
+      if (g !== last){ const h = document.createElement("div"); h.className = "g"; h.textContent = g; box.appendChild(h); last = g; }
+      const b = document.createElement("button"); b.className = d.f === loaSel ? "sel" : "";
+      b.textContent = d.n; const sm = document.createElement("small"); sm.textContent = `${d.f.replace(".pdf", "")}${d.e ? " · effective " + d.e : ""}`; b.appendChild(sm);
+      b.addEventListener("click", () => { loaSel = d.f; try { localStorage.setItem("loaSel", d.f); } catch {} $("loaFrame").src = `/docs/${encodeURIComponent(d.f)}#view=FitH`; loaRender(); });
+      box.appendChild(b);
+    }
+    if (!box.children.length) box.innerHTML = '<div class="none" style="padding:8px;font-size:12px">No match.</div>';
+  }
+  $("loaBtn").addEventListener("click", async () => {
+    loaDlg.showModal();
+    if (!loaDocs){
+      try { loaDocs = await (await fetch("/docs/docs.json")).json(); } catch { loaDocs = []; }
+      try { loaSel = localStorage.getItem("loaSel") || ""; } catch {}
+      if (!loaDocs.some(d => d.f === loaSel)) loaSel = "";
+      loaRender();
+      if (loaSel) $("loaFrame").src = `/docs/${encodeURIComponent(loaSel)}#view=FitH`;
+    }
+    $("loaFilter").focus();
+  });
+  $("loaFilter").addEventListener("input", () => loaDocs && loaRender());
+  $("loaClose").addEventListener("click", () => loaDlg.close());
 
   /* ---- controls ---- */
   // manual REFRESH re-checks the shown airports now, but at most once every 15 s
