@@ -58,7 +58,7 @@
 
   /* tabs */
   .tabs{display:flex;flex-wrap:wrap;gap:3px;padding:4px 6px 0;background:#a4c3d3;border-bottom:3px solid var(--tab-on)}
-  .tab{font-family:var(--sans);font-size:11px;font-weight:700;letter-spacing:.3px;color:var(--ink);padding:4px 14px;cursor:pointer;
+  .tab{font-family:var(--sans);font-size:11px;font-weight:700;letter-spacing:.3px;color:var(--ink);padding:4px 14px;min-width:120px;text-align:center;cursor:pointer;
        background:linear-gradient(#b5d5ea,var(--tab));border:1px solid #4d7899;border-bottom:0;border-radius:3px 3px 0 0}
   .tab:hover{background:linear-gradient(#cfe5f4,#9cc6e4)}
   .tab.active{background:linear-gradient(#18b866,var(--tab-on));color:#fff;border-color:#066b36}
@@ -1332,12 +1332,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
       });
       tabsEl.appendChild(b);
     }
-    const add = document.createElement("button");
-    add.className = "tab add";
-    add.textContent = "+";
-    add.title = "New area";
-    add.addEventListener("click", () => { const a = createArea(); openSettings(a.id); });
-    tabsEl.appendChild(add);
   }
 
   function applyArea(){
