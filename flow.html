@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>METAR Board — Flow</title>
+<style>
+  @font-face{font-family:"Cousine";font-style:normal;font-weight:700;font-display:swap;src:url("fonts/cousine-latin-700-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+  :root{--panel:#b9d8e5;--edge:#4a6f88;--ink:#08233a;--bar:#2f8fc0;--mono:"Cousine","Liberation Mono","Courier New",monospace}
+  *{box-sizing:border-box;font-weight:700}
+  html,body{height:100%;margin:0}
+  body{background:var(--panel);color:var(--ink);font-family:var(--mono)}
+  .screen{display:flex;flex-direction:column;height:100vh;border:3px solid var(--edge)}
+  .topbar{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--bar);border-bottom:2px solid var(--edge)}
+  .title{color:#fff;font-size:16px;letter-spacing:.4px;text-transform:uppercase;margin-right:auto}
+  a.pill{display:inline-flex;align-items:center;padding:4px 10px;font-size:12px;color:var(--ink);text-decoration:none;letter-spacing:.3px;cursor:pointer;
+    background:linear-gradient(#f0f6f9,#b7c9d3);border:1px solid #5f7d8f;border-bottom-color:#3d5666;border-right-color:#3d5666;border-radius:2px}
+  a.pill:hover{background:linear-gradient(#fff,#c8d9e2)}
+  iframe{flex:1;width:100%;border:0;background:#fff}
+</style>
+</head>
+<body>
+<div class="screen">
+  <div class="topbar">
+    <a class="pill" href="./">&larr; BOARD</a>
+    <div class="title">Flow</div>
+    <a class="pill" href="https://cdm.vatsimspain.es/atm/index.php" target="_blank" rel="noopener">OPEN IN NEW TAB</a>
+  </div>
+  <iframe src="https://cdm.vatsimspain.es/atm/index.php" title="Flow" referrerpolicy="no-referrer"></iframe>
+</div>
+</body>
+</html>
