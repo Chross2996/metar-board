@@ -219,6 +219,7 @@
   <div class="db">
     <div class="col">
       <h4>Areas (tabs)</h4>
+      <div class="hint" id="shareNote" style="display:none;margin:0 0 6px">Shared: changes are saved for everyone who logs in, and show up on their boards within about a minute.</div>
       <div class="box" id="areaList"></div>
       <div class="row2">
         <button class="btn sm" id="newArea">+ NEW AREA</button>
@@ -353,9 +354,11 @@
     }
     return cfg;
   }
-  function saveConfig(){ try { localStorage.setItem(LS_KEY, JSON.stringify(config)); } catch {} }
+  function saveLocal(){ try { localStorage.setItem(LS_KEY, JSON.stringify(config)); } catch {} }
+  function saveConfig(){ saveLocal(); syncSchedule(); }      // every change is also sent to the shared storage (if it is switched on)
 
   let config = loadConfig();
+  const sync = { on: false, rev: 0, dirty: false, pushT: null, busy: false, last: 0, noteT: {}, sentAt: {} };
   const activeArea = () => config.areas.find(a => a.id === config.active) || config.areas[0];
 
   /* ------------------------------------------------------------------ */
@@ -970,6 +973,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     pollMetars(false);
     if (Date.now() - lastAtis >= REFRESH_MS) refreshAtis(true);
     if (Date.now() - tra.last >= REFRESH_MS) refreshTra(true);
+    if (Date.now() - sync.last >= REFRESH_MS) syncPull();
   }
   function startTimer(){
     if (!state.timer) state.timer = setInterval(tick, 10000);
@@ -1088,7 +1092,81 @@ function extractRunwaysFromAtis(textLinesOrString) {
   }
   notesEl.addEventListener("input", () => {
     try { localStorage.setItem(notesKey(), notesEl.value); } catch {}
+    if (sync.on) pushNote(activeArea().id);
   });
+
+  /* ---- shared settings: areas, Tactical Arrangements and Notes are stored on the server, so every user sees the same ---- */
+  const SYNC_URL = "/api/config";
+  const noteLS = (id) => `notes_${id}`;
+
+  function syncSchedule(){
+    if (!sync.on) return;
+    sync.dirty = true;
+    clearTimeout(sync.pushT);
+    sync.pushT = setTimeout(syncPush, 1500);
+  }
+  async function syncPush(){
+    if (!sync.on) return;
+    if (sync.busy){ sync.pushT = setTimeout(syncPush, 1500); return; }
+    sync.busy = true;
+    try{
+      const res = await fetch(SYNC_URL, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "cfg", rev: sync.rev, areas: config.areas }) });
+      if (res.status === 409){ sync.dirty = false; sync.busy = false; await syncPull(true); }      // someone saved first: take theirs
+      else if (res.ok){ const j = await res.json(); sync.rev = j.rev; sync.dirty = false; }
+      else throw new Error("HTTP " + res.status);
+    } catch { sync.pushT = setTimeout(syncPush, 15000); }
+    finally { sync.busy = false; }
+  }
+  function pushNote(id, delay = 3000){
+    clearTimeout(sync.noteT[id]);
+    sync.noteT[id] = setTimeout(async () => {
+      let text = ""; try { text = localStorage.getItem(noteLS(id)) || ""; } catch {}
+      try{
+        const res = await fetch(SYNC_URL, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "note", id, text }) });
+        if (!res.ok && res.status !== 400) throw new Error("HTTP " + res.status);
+        delete sync.noteT[id]; sync.sentAt[id] = Date.now();
+      } catch { pushNote(id, 15000); }
+    }, delay);
+  }
+  function syncNotes(remote){
+    for (const id of Object.keys(remote)){
+      let local = ""; try { local = localStorage.getItem(noteLS(id)) || ""; } catch {}
+      const r = String(remote[id]);
+      if (r === local || sync.noteT[id] || Date.now() - (sync.sentAt[id] || 0) < 30000) continue;   // equal, or I have a newer edit of my own
+      try { localStorage.setItem(noteLS(id), r); } catch {}
+      if (id === activeArea().id && document.activeElement !== notesEl) notesEl.value = r;
+    }
+    for (const a of config.areas){                      // notes that only exist in this browser are shared once
+      if (a.id in remote || sync.noteT[a.id]) continue;
+      let local = ""; try { local = localStorage.getItem(noteLS(a.id)) || ""; } catch {}
+      if (local) pushNote(a.id, 0);
+    }
+  }
+  async function syncPull(force){
+    sync.last = Date.now();
+    let j;
+    try{
+      const res = await fetch(SYNC_URL, { cache: "no-store" });
+      if (!res.ok) return;                              // 503 = shared storage not set up: stay local
+      j = await res.json();
+    } catch { return; }
+    if (!j || !j.ok) return;
+    if (!sync.on){ sync.on = true; const n = $("shareNote"); if (n) n.style.display = ""; }
+    const c = j.cfg;
+    if (!c){                                            // nothing stored yet: the first browser with saved settings seeds it
+      let mine = false; try { mine = !!localStorage.getItem(LS_KEY); } catch {}
+      if (mine){ sync.dirty = true; syncPush(); }
+    } else if (c.rev > sync.rev && (force || (!sync.dirty && !dlg.open))){
+      const n = sanitizeConfig({ areas: c.areas, active: config.active });
+      if (n){
+        config.areas = n.areas; config.active = n.active; sync.rev = c.rev;
+        saveLocal();
+        if (dlg.open){ if (!config.areas.some(a => a.id === editId)) editId = config.active; renderSettings(); }
+        applyArea();
+      }
+    }
+    syncNotes(j.notes || {});
+  }
 
   /* ---- tabs ---- */
   function renderTabs(){
@@ -1388,6 +1466,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
   });
 
   applyArea();
+  syncPull();
 </script>
 
 </body>
