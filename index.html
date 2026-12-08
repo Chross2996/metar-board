@@ -65,9 +65,13 @@
   /* layout */
   .layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,22vw,440px);gap:8px;padding:8px;align-items:stretch;align-content:start}
   .list{display:flex;flex-direction:column;background:var(--list);border:2px solid var(--edge);min-height:calc(66vh - 96px)}
-  .row{flex:1 0 auto;display:grid;grid-template-columns:118px 38px 106px minmax(0,1fr) 54px;column-gap:8px;align-items:start;padding:3px 10px 3px;border-bottom:1px solid var(--line)}
+  .row{flex:1 0 auto;display:grid;grid-template-columns:clamp(128px,11vw,170px) 38px 106px minmax(0,1fr) 54px;column-gap:8px;align-items:start;padding:3px 10px 3px;border-bottom:1px solid var(--line)}
   .row:last-child{border-bottom:0}
   .icao{font-size:clamp(21px,2.45vh,34px);line-height:1.02;color:#000;letter-spacing:.5px}
+  .xmc{margin-left:.5em;font-size:.55em;letter-spacing:.5px;vertical-align:.18em}
+  .xmc.VMC{color:rgba(10,47,143,.35)}
+  .xmc.IMC{color:var(--navy)}
+  .xmc.LVP{color:#d4a000}
   .rwy{margin-top:0;font-size:clamp(18px,2.1vh,29px);line-height:1.02;color:var(--navy);white-space:nowrap}
   .c-atis{font-size:clamp(21px,2.45vh,34px);font-weight:700;color:var(--navy);text-align:center;line-height:1.02}
   .atisoff{color:rgba(10,47,143,.35)}
@@ -680,6 +684,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
   }
 
   function showMissing(s){
+    { const x = $(`xmc_${s}`); if (x){ x.textContent = ""; x.className = "xmc"; } }
     state.items.delete(s);
     state.lastRaw.set(s, "");
     if (!$(`metar_${s}`)) return;
@@ -750,7 +755,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     row.className = "row";
     row.id = `row_${station}`;
     row.innerHTML = `
-      <div class="c-icao"><div class="icao">${station}</div><div class="rwy" id="rwy_${station}">--</div></div>
+      <div class="c-icao"><div class="icao">${station}<span class="xmc" id="xmc_${station}"></span></div><div class="rwy" id="rwy_${station}">--</div></div>
       <div class="c-atis" id="atis_${station}"><span class="atisoff">-</span></div>
       <div class="c-qnh"><div class="qnh" id="qnh_${station}">--</div><div class="wind" id="wind_${station}">----</div></div>
       <div class="c-met"><div class="metar" id="metar_${station}">Loading…</div></div>
@@ -770,6 +775,30 @@ function extractRunwaysFromAtis(textLinesOrString) {
     for (const s of STATIONS) listEl.appendChild(mkRow(s));
   }
 
+  // VMC / IMC / LVP with the same rules as ATCISS (services/metarApi.ts xmc):
+  //   LVP: ceiling (lowest BKN/OVC) < 200 ft or any RVR <= 600 m;  IMC: ceiling < 1500 ft or any visibility < 5000 m;  else VMC
+  function metarXmc(raw){
+    let t = String(raw || "").toUpperCase().replace(/^\s*(METAR|SPECI)\s+/, "");
+    t = t.split(/\s+(?:TEMPO|BECMG|NOSIG|RMK|FM\d{4}|TL\d{4})\b/)[0];      // main report only, not the trend
+    const toks = t.split(/\s+/).slice(2);                                    // after ICAO + time
+    let ceil = null, rvrLow = false, vis = false;
+    for (const k of toks){
+      let m;
+      if (k === "CAVOK") continue;
+      if ((m = k.match(/^(BKN|OVC)(\d{3})/))){ const h = Number(m[2]) * 100; if (ceil === null || h < ceil) ceil = h; continue; }
+      if ((m = k.match(/^R\d{2}[LRC]?\/[PM]?(\d{4})(?:V[PM]?(\d{4}))?[UDN]?(FT)?$/))){
+        const low = Number(m[1]) * (m[3] ? 0.3048 : 1); if (low <= 600) rvrLow = true; continue; }
+      if ((m = k.match(/^(\d{4})(?:[NSEW]{1,2})?$/))){ if (Number(m[1]) < 5000) vis = true; continue; }
+      if ((m = k.match(/^(?:(\d+)\s*)?(\d+)(?:\/(\d+))?SM$/))){ if ((m[3] ? Number(m[2]) / Number(m[3]) : Number(m[2])) * 1609 < 5000) vis = true; }
+    }
+    return (ceil !== null && ceil < 200) || rvrLow ? "LVP" : (ceil !== null && ceil < 1500) || vis ? "IMC" : "VMC";
+  }
+  function setXmc(station, raw){
+    const x = $(`xmc_${station}`); if (!x) return;
+    const c = raw ? metarXmc(raw) : "";
+    x.textContent = c; x.className = "xmc" + (c ? " " + c : "");
+  }
+
   // METAR text: "[ATIS] METAR ddhhmm" on the first line, the report on the next (like the real system)
   function renderMetar(station){
     const el = $(`metar_${station}`);
@@ -777,6 +806,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     const item = state.items.get(station);
     const raw = (item?.rawOb ?? "") || "";
     if (!item) return;           // keep "Loading…" / "no station" text
+    setXmc(station, raw);
     el.textContent = "";
     if (!raw){ el.textContent = "No METAR returned."; return; }
 
