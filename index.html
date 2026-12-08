@@ -30,7 +30,7 @@
   html,body{height:100%}
   body{margin:0;padding:0;background:var(--panel);color:var(--ink);font-family:var(--sans)}
 
-  .screen{display:flex;flex-direction:column;width:100%;min-height:100vh;border:3px solid var(--edge);background:var(--panel)}
+  .screen{display:flex;flex-direction:column;width:100%;height:100vh;min-height:600px;border:3px solid var(--edge);background:var(--panel)}
 
   /* title + toolbar */
   .titlebar{display:flex;justify-content:space-between;align-items:center;padding:3px 10px;background:linear-gradient(#3b9ad0,#1f74a8);color:#fff;font-size:12px;font-weight:700;letter-spacing:.3px}
@@ -63,7 +63,7 @@
   .attn b{color:#fff;background:var(--red);padding:1px 6px;margin-right:8px}
 
   /* layout */
-  .layout{flex:1;display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,22vw,440px);gap:8px;padding:8px;align-items:stretch;align-content:start}
+  .layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,22vw,440px);gap:8px;padding:8px;align-items:stretch;align-content:start}
   .list{display:flex;flex-direction:column;background:var(--list);border:2px solid var(--edge);min-height:calc(66vh - 96px)}
   .row{flex:1 0 auto;display:grid;grid-template-columns:118px 38px 106px minmax(0,1fr) 54px;column-gap:8px;align-items:start;padding:3px 10px 3px;border-bottom:1px solid var(--line)}
   .row:last-child{border-bottom:0}
@@ -86,9 +86,10 @@
   .ph{background:var(--hdr);color:#06223a;font-weight:700;font-size:12px;text-align:center;padding:3px 6px;border-bottom:1px solid var(--edge);text-transform:uppercase;letter-spacing:.3px}
   .pb{padding:8px 10px}
   .layout{grid-template-rows:auto minmax(150px,1fr);align-content:stretch}
-  .bottom{grid-column:1 / -1;display:grid;grid-template-columns:1fr;gap:8px;min-height:0}
+  .bottom{grid-column:1 / -1;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:8px;min-height:0;overflow:hidden}
   .bottom .panel{display:flex;flex-direction:column;min-height:0}
-  .bottom .pb{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:4px 14px;align-content:start;padding:6px 10px}
+  .bottom .pb{flex:1;min-height:0;overflow:auto;display:block;columns:340px;column-gap:14px;column-fill:auto;padding:6px 10px}
+  .bottom .pb .ent{display:block;break-inside:avoid;margin-bottom:4px}
   .ent{font-family:var(--mono);font-size:14px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;color:rgba(10,47,143,.35)}
   .ent b{color:#0b1d2b}
   .ent.on{color:var(--green)}
@@ -985,7 +986,10 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (!tra.ok){ tb.appendChild(noneEl(tra.fails ? "No data" : "Loading…")); return; }
     const u = new Date(now), d0 = Date.UTC(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate()), d1 = d0 + 86400000;
     const seen = new Set();
-    const list = tra.entries.filter(e => e.t1 < d1 && e.t2 > d0).sort((a, b) => a.t1 - b.t1 || a.name.localeCompare(b.name));
+    const list = tra.entries.filter(e => e.t1 < d1 && e.t2 > d0).sort((a, b) => {
+      const ra = traStatus(a, now) === "on" ? 0 : a.t1 > now ? 1 : 2, rb = traStatus(b, now) === "on" ? 0 : b.t1 > now ? 1 : 2;   // running, then upcoming, then ended
+      return ra - rb || a.t1 - b.t1 || a.name.localeCompare(b.name);
+    });
     for (const e of list){
       const key = `${e.name}|${e.t1}|${e.t2}|${e.lo}|${e.hi}`; if (seen.has(key)) continue; seen.add(key);
       const d = document.createElement("div"); d.className = "ent" + (traStatus(e, now) === "on" ? " on" : "");
