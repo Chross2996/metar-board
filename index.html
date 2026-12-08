@@ -65,14 +65,14 @@
   /* layout */
   .layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,22vw,440px);gap:8px;padding:8px;align-items:stretch;align-content:start}
   .list{display:flex;flex-direction:column;background:var(--list);border:2px solid var(--edge);min-height:calc(66vh - 96px)}
-  .row{flex:1 0 auto;display:grid;grid-template-columns:clamp(128px,11vw,170px) 38px 106px minmax(0,1fr) 54px;column-gap:8px;align-items:start;padding:3px 10px 3px;border-bottom:1px solid var(--line)}
+  .row{flex:1 0 auto;display:grid;grid-template-columns:clamp(128px,11vw,170px) 38px 106px minmax(0,1fr);column-gap:8px;align-items:start;padding:3px 10px 3px;border-bottom:1px solid var(--line)}
   .row:last-child{border-bottom:0}
   .icao{font-size:clamp(21px,2.45vh,34px);line-height:1.02;color:#000;letter-spacing:.5px}
   .c-icao .icao{display:flex;align-items:baseline}
   .xmc{flex:1;margin-right:-27px;text-align:center;font-size:.55em;letter-spacing:.5px;position:relative;top:-.2em}
   .xmc.VMC{color:rgba(10,47,143,.35)}
   .xmc.IMC{color:var(--navy)}
-  .xmc.LVP{color:#d4a000}
+  .xmc .b{display:inline-block;padding:2px 6px;background:var(--amber);color:#3a2400;border:1px solid #8a6000;border-radius:2px;letter-spacing:.5px;line-height:1.1}
   .rwy{margin-top:0;font-size:clamp(18px,2.1vh,29px);line-height:1.02;color:var(--navy);white-space:nowrap}
   .c-atis{font-size:clamp(21px,2.45vh,34px);font-weight:700;color:var(--navy);text-align:center;line-height:1.02}
   .atisoff{color:rgba(10,47,143,.35)}
@@ -691,7 +691,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (!$(`metar_${s}`)) return;
     $(`qnh_${s}`).textContent = "--";
     $(`wind_${s}`).textContent = "----";
-    $(`vis_${s}`).classList.remove("on");
     $(`metar_${s}`).textContent = "— no station in response —";
   }
 
@@ -759,8 +758,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
       <div class="c-icao"><div class="icao">${station}<span class="xmc" id="xmc_${station}"></span></div><div class="rwy" id="rwy_${station}">--</div></div>
       <div class="c-atis" id="atis_${station}"><span class="atisoff">-</span></div>
       <div class="c-qnh"><div class="qnh" id="qnh_${station}">--</div><div class="wind" id="wind_${station}">----</div></div>
-      <div class="c-met"><div class="metar" id="metar_${station}">Loading…</div></div>
-      <div class="c-lvo"><span class="lvo" id="vis_${station}">LVO</span></div>`;
+      <div class="c-met"><div class="metar" id="metar_${station}">Loading…</div></div>`;
     return row;
   }
 
@@ -797,7 +795,9 @@ function extractRunwaysFromAtis(textLinesOrString) {
   function setXmc(station, raw){
     const x = $(`xmc_${station}`); if (!x) return;
     const c = raw ? metarXmc(raw) : "";
-    x.textContent = c; x.className = "xmc" + (c ? " " + c : "");
+    x.className = "xmc" + (c ? " " + c : "");
+    if (c === "LVP"){ x.textContent = ""; const b = document.createElement("span"); b.className = "b"; b.textContent = "LVP"; x.appendChild(b); }
+    else x.textContent = c;
   }
 
   // METAR text: "[ATIS] METAR ddhhmm" on the first line, the report on the next (like the real system)
@@ -830,8 +830,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
     $(`qnh_${station}`).textContent = fmtQnh(item).replace(/^Q/, "");
     $(`wind_${station}`).textContent = fmtWind(item);
 
-    const visEl = $(`vis_${station}`);
-    visEl.classList.toggle("on", fmtVis(item) === "LVO");
 
     const met = $(`metar_${station}`);
     const prev = state.lastRaw.get(station);
@@ -1094,7 +1092,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
       if (item){
         $(`qnh_${s}`).textContent = fmtQnh(item).replace(/^Q/, "");
         $(`wind_${s}`).textContent = fmtWind(item);
-        $(`vis_${s}`).classList.toggle("on", fmtVis(item) === "LVO");
         renderMetar(s);
         const met = $(`metar_${s}`), raw = (item.rawOb ?? "") || "", prev = state.lastRaw.get(s);
         met.classList.toggle("changed", !!(prev && raw && prev !== raw));   // new report arrived while this area was hidden
