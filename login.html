@@ -14,8 +14,11 @@
   .hd{padding:8px 12px;background:var(--bar);color:#fff;text-transform:uppercase;letter-spacing:.4px;font-size:15px}
   form{padding:16px 14px;display:flex;flex-direction:column;gap:10px}
   label{font-size:12px;text-transform:uppercase;letter-spacing:.3px}
-  input[type=password]{font-family:var(--mono);font-size:15px;padding:7px 8px;background:#f4fbff;border:1px solid #5f8fb0;border-radius:2px;outline:none}
-  input[type=password]:focus{border-color:#0a5fb5;box-shadow:0 0 0 1px #0a5fb5}
+  .pwrow{display:flex;gap:6px}
+  .pwrow input{flex:1;min-width:0}
+  #eye{align-self:stretch;padding:0 10px;font-size:12px}
+  input[type=password],input[type=text]#pw{font-family:var(--mono);font-size:15px;padding:7px 8px;background:#f4fbff;border:1px solid #5f8fb0;border-radius:2px;outline:none}
+  #pw:focus{border-color:#0a5fb5;box-shadow:0 0 0 1px #0a5fb5}
   button{align-self:flex-start;font-family:var(--mono);font-size:13px;padding:6px 16px;color:var(--ink);cursor:pointer;background:linear-gradient(#f0f6f9,#b7c9d3);border:1px solid #5f7d8f;border-bottom-color:#3d5666;border-right-color:#3d5666;border-radius:2px}
   button:hover{background:linear-gradient(#fff,#c8d9e2)}
   #msg{min-height:1.2em;font-size:13px;color:#a01818}
@@ -27,13 +30,24 @@
   <div class="hd">METAR Board</div>
   <form method="post" action="/api/login">
     <label for="pw">Password</label>
-    <input id="pw" name="password" type="password" autocomplete="current-password" autofocus required>
+    <div class="pwrow">
+      <input id="pw" name="password" type="password" autocomplete="current-password" autofocus required>
+      <button type="button" id="eye" aria-pressed="false">SHOW</button>
+    </div>
     <input type="hidden" name="next" id="next" value="/">
     <div id="msg"></div>
     <button type="submit">LOGIN</button>
   </form>
 </div>
 <script>
+  var pw = document.getElementById("pw"), eye = document.getElementById("eye");
+  eye.addEventListener("click", function () {
+    var show = pw.type === "password";
+    pw.type = show ? "text" : "password";
+    eye.textContent = show ? "HIDE" : "SHOW";
+    eye.setAttribute("aria-pressed", show);
+    pw.focus();
+  });
   var q = new URLSearchParams(location.search), m = document.getElementById("msg");
   var t = { bad: "Wrong password.", wait: "Too many attempts. Please wait 15 minutes.", out: "You have been logged out." };
   if (t[q.get("e")]) { m.textContent = t[q.get("e")]; if (q.get("e") === "out") m.className = "ok"; }
