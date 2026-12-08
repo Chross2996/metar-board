@@ -40,6 +40,8 @@
   #firMenu{position:absolute;right:0;top:calc(100% + 3px);z-index:50;min-width:100%;background:var(--bar);border:1px solid;border-color:#d8eefb #000 #000 #d8eefb;box-shadow:0 6px 18px rgba(0,0,0,.45)}
   #firMenu button{display:block;width:100%;text-align:left;padding:6px 14px;border:0;background:transparent;color:#fff;font:700 12px var(--mono);letter-spacing:.3px;cursor:pointer;white-space:nowrap}
   #firMenu button:hover{background:#4aa6d6} #firMenu button.cur{background:#0a5fb5}
+  .toolbar .pill{background:var(--bar);color:#fff;border:1px solid rgba(255,255,255,.55);text-shadow:0 1px 0 rgba(0,40,70,.35)}
+  .toolbar .pill b.ok{color:#a8ffc8} .toolbar .pill b.err{color:#ffb4b4} .toolbar .pill b.busy{color:#ffd98a}
   .toolbar .btn:hover{background:#4aa6d6}
   .toolbar .btn:active{background:#237aa8;border-color:#000 #d8eefb #d8eefb #000;box-shadow:inset -1px -1px 0 rgba(255,255,255,.45),inset 1px 1px 0 rgba(0,0,0,.45)}
   .btn,select,input[type=text],textarea{font-family:var(--sans);font-size:12px;color:var(--ink)}
@@ -95,7 +97,7 @@
   .nt:empty{display:none}
   .nt{display:flex;flex-wrap:wrap;gap:0 18px}
   .nt:empty{display:none}
-  .metar.changed{background:#fff3a8;outline:1px solid #d9b800}
+
   .hl{background:#fff3a8;outline:1px solid #d9b800}
   .qnh.hl,.wind.hl,.rwy.hl{width:fit-content}
   .xmc .t{display:inline-block;padding:0 3px}
