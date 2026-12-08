@@ -1509,7 +1509,36 @@ function extractRunwaysFromAtis(textLinesOrString) {
       const ta = document.createElement("textarea"); ta.spellcheck = false; ta.maxLength = 2000; ta.value = x.t;
       ta.placeholder = "Data under this header, one line per row, e.g.\nBOT    EDDL in\nGIN    LW/LP in desc";
       ta.addEventListener("input", () => { x.t = ta.value; live(); });
-      wrap.append(hd, ta); box.appendChild(wrap);
+      // copy / move this section to other areas, so identical arrangements are only typed once
+      const xr = document.createElement("div"); xr.className = "hd"; xr.style.margin = "4px 0 0";
+      const sel = document.createElement("select"); sel.style.flex = "1";
+      const o0 = document.createElement("option"); o0.value = ""; o0.textContent = "Copy / move to…"; sel.appendChild(o0);
+      const oa = document.createElement("option"); oa.value = "*FIR"; oa.textContent = "All other areas in this FIR"; sel.appendChild(oa);
+      for (const f of config.firs){
+        const og = document.createElement("optgroup"); og.label = f.name;
+        for (const t of firAreas(f.id)){ if (t.id === a.id) continue; const o = document.createElement("option"); o.value = t.id; o.textContent = t.name; og.appendChild(o); }
+        if (og.children.length) sel.appendChild(og);
+      }
+      const cp = document.createElement("button"); cp.className = "btn sm"; cp.textContent = "COPY";
+      const mv = document.createElement("button"); mv.className = "btn sm"; mv.textContent = "MOVE";
+      const note = document.createElement("span"); note.className = "hint"; note.style.margin = "0 0 0 6px";
+      const go = (move) => {
+        if (!sel.value){ note.textContent = "Choose an area first."; return; }
+        const targets = sel.value === "*FIR" ? firAreas(a.fir).filter(t => t.id !== a.id) : config.areas.filter(t => t.id === sel.value);
+        let n = 0;
+        for (const t of targets){
+          if (t.tactical.length >= 30) continue;
+          if (t.tactical.some(y => y.h === x.h && y.t === x.t)) continue;       // already there
+          t.tactical.push({ h: x.h, t: x.t }); n++;
+        }
+        if (move && n){ a.tactical.splice(i, 1); live(); renderTacSettings(); return; }
+        saveConfig();
+        note.textContent = n ? `Copied to ${n} area${n > 1 ? "s" : ""}.` : "Nothing to copy (already there or full).";
+      };
+      cp.addEventListener("click", () => go(false));
+      mv.addEventListener("click", () => go(true));
+      xr.append(sel, cp, mv, note);
+      wrap.append(hd, ta, xr); box.appendChild(wrap);
     });
     $("tacAdd").disabled = a.tactical.length >= 30;
   }
