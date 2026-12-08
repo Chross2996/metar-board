@@ -83,6 +83,8 @@
   .c-atis{font-size:clamp(21px,2.45vh,34px);font-weight:700;color:var(--navy);text-align:center;line-height:1.02}
   .atisoff{color:rgba(10,47,143,.35)}
   .qnh{font-size:clamp(21px,2.45vh,34px);font-weight:700;color:var(--green);line-height:1.02;letter-spacing:.5px}
+  .qrow{display:flex;align-items:baseline;gap:8px}
+  .tl{font-family:var(--mono);font-size:clamp(14px,1.6vh,18px);color:#244a63;white-space:nowrap}
   .wind{margin-top:1px;font-size:clamp(14px,1.6vh,18px);font-family:var(--mono);color:#244a63;white-space:nowrap}
   .metar{font-family:var(--mono);font-size:13px;line-height:1.3;color:#0b1d2b;white-space:pre-wrap;word-break:break-word}
   .metar .tag{color:var(--red);font-weight:700}
@@ -753,6 +755,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (!$(`metar_${s}`)) return;
     $(`qnh_${s}`).textContent = "--";
     $(`wind_${s}`).textContent = "----";
+    $(`tl_${s}`).textContent = "";
     $(`metar_${s}`).textContent = "— no station in response —";
   }
 
@@ -819,7 +822,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     row.innerHTML = `
       <div class="c-icao"><div class="icao">${station}<span class="xmc" id="xmc_${station}"></span></div><div class="rwy" id="rwy_${station}">--</div></div>
       <div class="c-atis" id="atis_${station}"><span class="atisoff">-</span></div>
-      <div class="c-qnh"><div class="qnh" id="qnh_${station}">--</div><div class="wind" id="wind_${station}">----</div></div>
+      <div class="c-qnh"><div class="qrow"><div class="qnh" id="qnh_${station}">--</div><span class="tl" id="tl_${station}"></span></div><div class="wind" id="wind_${station}">----</div></div>
       <div class="c-met"><div class="metar" id="metar_${station}">Loading…</div><div class="nt" id="nt_${station}"></div></div>`;
     return row;
   }
@@ -914,12 +917,19 @@ function extractRunwaysFromAtis(textLinesOrString) {
     el.appendChild(document.createTextNode(`${m[1] || "METAR"} ${m[3]}\n${m[4]}`));
   }
 
+  // Transition level from QNH, same table as ATCISS: <978 FL80, <1014 FL70, <1051 FL60, otherwise FL50
+  function fmtTl(item){
+    const n = Number(item?.altim);
+    if (item?.altim == null || item.altim === "" || isNaN(n)) return "";
+    return "TL" + (n < 978 ? 80 : n < 1014 ? 70 : n < 1051 ? 60 : 50);
+  }
   function applyRow(station, item){
     const raw = (item?.rawOb ?? "") || "";
     state.items.set(station, item);
 
     $(`qnh_${station}`).textContent = fmtQnh(item).replace(/^Q/, "");
     $(`wind_${station}`).textContent = fmtWind(item);
+    $(`tl_${station}`).textContent = fmtTl(item);
     hlUpdate(station, "qnh", $(`qnh_${station}`).textContent, $(`qnh_${station}`));
     hlUpdate(station, "wind", $(`wind_${station}`).textContent, $(`wind_${station}`));
 
@@ -1349,6 +1359,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
       if (item){
         $(`qnh_${s}`).textContent = fmtQnh(item).replace(/^Q/, "");
         $(`wind_${s}`).textContent = fmtWind(item);
+        $(`tl_${s}`).textContent = fmtTl(item);
         hlUpdate(s, "qnh", $(`qnh_${s}`).textContent, $(`qnh_${s}`));
         hlUpdate(s, "wind", $(`wind_${s}`).textContent, $(`wind_${s}`));
         renderMetar(s);
