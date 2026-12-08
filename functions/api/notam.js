@@ -1,17 +1,22 @@
 // Cloudflare Pages Function: GET /api/notam?loc=EDDH,EDHL
 // Same NOTAM source as ATCISS (notams.blip-radar.org). Returns only the critical ones
-// (runway closed, aerodrome closed, ILS/LOC/GP/DME unserviceable), cached 10 min per airport set.
+// (keyword rules: RWY closed, ILS/LOC/GP U/S, RNP/RNAV/GPS/IAP not available, VOR/DME OTS), cached 10 min per airport set.
 const SRC = "https://notams.blip-radar.org/api/query?loc=";
 const TTL = 600;
 const J = (o, s = 200, extra = {}) => new Response(JSON.stringify(o), { status: s, headers: { "Content-Type": "application/json", ...extra } });
 
+// Keyword rules: a subject word followed (same sentence, within 60 chars) by a condition word.
+const GAP = "(?:(?!\\.\\s).){0,60}?";
+const RULES = [
+  ["RWY", "\\b(?:RWY|RUNWAY)\\b", "\\b(?:CLSD|CLOSED)\\b"],
+  ["ILS", "\\b(?:ILS|LOC|LOCALIZER|GP|GS|GLIDE ?SLOPE|GLIDE ?PATH)\\b", "(?:U\\/S|\\bUNSVC\\b|\\bUNSERVICEABLE\\b|\\bOTS\\b|OUT OF SERVICE)"],
+  ["RNAV", "\\b(?:RNP|RNAV|GPS|IAP)\\b", "(?:\\bNA\\b|NOT AVBL|\\bUNAVAILABLE\\b|\\bSUSPENDED\\b)"],
+  ["VOR", "\\b(?:VOR|VORTAC|VOR\\/DME|DME)\\b", "(?:\\bOTS\\b|U\\/S|\\bUNSVC\\b|NOT MNT|\\bUNMONITORED\\b)"],
+].map(([cat, subj, cond]) => [cat, new RegExp(subj + GAP + cond)]);
+
 function category(n) {
-  const q = String(n.selectionCode || "").toUpperCase(), t = String(n.text || "").toUpperCase().replace(/\s+/g, " ");
-  if (/\bTWY\b|\bTAXIWAY\b|\bAPRON\b|\bTHR\b.*\bDISPLACED\b/.test(t) && !/\bRWY\b.*\bCLSD\b/.test(t) && !/^QMR/.test(q)) return null;
-  if (/^QFA.C$/.test(q) || /\b(AD|AERODROME|AIRPORT)\b[^.]{0,20}\b(CLSD|CLOSED)\b/.test(t)) return "AD";
-  if (/^QMR.C$/.test(q) || /\bRWY\s*\d{2}[LRC]?(\s*\/\s*\d{2}[LRC]?)?\s+(CLSD|CLOSED)\b/.test(t)) return "RWY";
-  if (/^QI[A-Z](AS|AU|AK|XX)$/.test(q) || /^QN[A-Z](AS|AU)$/.test(q) && /\bDME\b/.test(t) ||
-      /\b(ILS|LOC|LLZ|GP|GS|GLIDE ?PATH|LOCALIZER)\b[^.]{0,60}\b(U\/S|UNSERVICEABLE|NOT AVBL|UNAVBL|OUT OF SERVICE)\b/.test(t)) return "ILS";
+  const t = String(n.text || "").toUpperCase().replace(/\s+/g, " ");
+  for (const [cat, re] of RULES) if (re.test(t)) return cat;
   return null;
 }
 
