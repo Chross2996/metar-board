@@ -918,6 +918,8 @@ function extractRunwaysFromAtis(textLinesOrString) {
       else if (/^(TEMPO|BECMG)$/.test(t)) groups.push({ kw: t, codes: [] });
       else if (t === "NOSIG") groups.push({ kw: "NOSIG", codes: [] });
     }
+    // two codes before any trend keyword: first = current (CLR), second = forecast (FCST)
+    if (groups[0].codes.length > 1) groups.splice(1, 0, { kw: "FCST", codes: groups[0].codes.splice(1) });
     return groups.filter(g => g.codes.length || g.kw === "NOSIG");
   }
   function ccEl(groups){
