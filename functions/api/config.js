@@ -25,7 +25,7 @@ export async function onRequestGet({ request, env }) {
     const rows = (await db.prepare("SELECT k, v, rev FROM kv").all()).results || [];
     let cfg = null; const notes = {};
     for (const r of rows) {
-      if (r.k === "cfg") { try { cfg = { rev: r.rev, areas: JSON.parse(r.v) }; } catch {} }
+      if (r.k === "cfg") { try { const o = JSON.parse(r.v); cfg = Array.isArray(o) ? { rev: r.rev, areas: o, firs: null } : { rev: r.rev, areas: o.areas, firs: o.firs || null }; } catch {} }
       else if (r.k.startsWith("note:")) notes[r.k.slice(5)] = r.v;
     }
     const res = new Response(JSON.stringify({ ok: true, cfg, notes }), { headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${TTL}` } });
@@ -51,7 +51,8 @@ export async function onRequestPut({ request, env }) {
     if (body.type === "cfg") {
       const areas = body.areas;
       if (!Array.isArray(areas) || !areas.length || areas.length > 40 || !areas.every((a) => a && typeof a === "object" && ID.test(String(a.id || "")))) return J({ ok: false, error: "bad areas" }, 400);
-      const v = JSON.stringify(areas);
+      const firs = Array.isArray(body.firs) ? body.firs.slice(0, 20).filter((f) => f && ID.test(String(f.id || ""))).map((f) => ({ id: String(f.id), name: String(f.name || "").slice(0, 12) })) : [];
+      const v = JSON.stringify({ areas, firs });
       if (v.length > MAX_CFG) return J({ ok: false, error: "too large" }, 413);
       const rev = Number(body.rev) || 0;
       let changed;
@@ -66,7 +67,7 @@ export async function onRequestPut({ request, env }) {
       const id = String(body.id || ""), text = String(body.text ?? "");
       if (!ID.test(id) || text.length > MAX_NOTE) return J({ ok: false, error: "bad note" }, 400);
       const row = await db.prepare("SELECT v FROM kv WHERE k = 'cfg'").first();
-      let ids = []; try { ids = JSON.parse(row?.v || "[]").map((a) => a.id); } catch {}
+      let ids = []; try { const o = JSON.parse(row?.v || "[]"); ids = (Array.isArray(o) ? o : o.areas || []).map((a) => a.id); } catch {}
       if (!ids.includes(id)) return J({ ok: false, error: "unknown area" }, 400);   // notes only for existing areas
       await db.prepare("INSERT INTO kv (k, v, rev) VALUES (?, ?, 1) ON CONFLICT(k) DO UPDATE SET v = excluded.v, rev = rev + 1").bind("note:" + id, text).run();
       await cache.delete(key);

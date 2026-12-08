@@ -201,7 +201,8 @@
     <span class="sp"></span>
     <span class="pill" id="statusPill">STATUS: <b id="statusText" class="ok">IDLE</b></span>
     <span class="pill">UTC: <span id="utcClock">--:--:--</span></span>
-    <button class="btn" id="areasBtn" title="Edit areas and airports">⚙ AREAS</button>
+    <button class="btn" id="firBtn" title="Switch FIR">FIR</button>
+    <button class="btn" id="areasBtn" title="Settings: FIRs, areas and airports">⚙ SETTINGS</button>
   </div>
 
   <div class="tabs" id="tabs"></div>
@@ -241,10 +242,16 @@
 </dialog>
 
 <dialog id="settings">
-  <div class="dh"><span>AREAS &amp; AIRPORTS</span><button class="btn sm" id="dClose">✕</button></div>
+  <div class="dh"><span>SETTINGS</span><button class="btn sm" id="dClose">✕</button></div>
   <div class="db">
     <div class="col">
-      <h4>Areas (tabs)</h4>
+      <h4>FIR</h4>
+      <div class="box">
+        <select id="firSel" style="width:100%"></select>
+        <input type="text" id="firName" maxlength="12" style="width:100%;margin:6px 0" placeholder="FIR name, e.g. EDWW" autocomplete="off" spellcheck="false">
+        <div class="row2" style="margin-top:0"><button class="btn sm" id="newFir">+ NEW FIR</button><button class="btn sm danger" id="delFir">DELETE FIR</button></div>
+      </div>
+      <h4 style="margin-top:12px">Areas (tabs) in this FIR</h4>
       <div class="hint" id="shareNote" style="display:none;margin:0 0 6px">Shared: changes are saved for everyone who logs in, and show up on their boards within about a minute.</div>
       <div class="box" id="areaList"></div>
       <div class="row2">
@@ -310,12 +317,15 @@
 
   function defaultConfig(){
     return {
-      version: 1,
+      version: 2,
       active: "EBG_NORD",
+      activeFir: "EDWW",
+      firs: [{ id:"EDWW", name:"EDWW" }, { id:"EDMM", name:"EDMM" }],
       areas: [
-        { id:"EBG_NORD",  name:"EBG NORD",  stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","ETNS","ETNH","ETMN","ETNT"], tactical:[], tra:[] },
-        { id:"EBG_SUED",  name:"EBG SUED",  stations:["EDDV","EDVE","EDVK","EDDW","EDDG","EDDP","ETNW","ETHB","ETHC","ETSH"], tactical:[], tra:[] },
-        { id:"EDWW_WEST", name:"EDWW WEST", stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","EDVE","EDVK","EDDP"], tactical:[], tra:[] },
+        { id:"EBG_NORD",  fir:"EDWW", name:"EBG NORD",  stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","ETNS","ETNH","ETMN","ETNT"], tactical:[], tra:[] },
+        { id:"EBG_SUED",  fir:"EDWW", name:"EBG SUED",  stations:["EDDV","EDVE","EDVK","EDDW","EDDG","EDDP","ETNW","ETHB","ETHC","ETSH"], tactical:[], tra:[] },
+        { id:"EDWW_WEST", fir:"EDWW", name:"EDWW WEST", stations:["EDDH","EDHI","EDHL","EDDW","EDXW","EDDV","EDVE","EDVK","EDDP"], tactical:[], tra:[] },
+        { id:"EDMM_1",    fir:"EDMM", name:"AREA 1",    stations:[], tactical:[], tra:[] },
       ],
     };
   }
@@ -348,6 +358,16 @@
 
   function sanitizeConfig(raw){
     if (!raw || typeof raw !== "object" || !Array.isArray(raw.areas)) return null;
+    // FIRs: [{id,name}]; the older format had none, so everything goes into one FIR
+    const fids = new Set(), firs = [];
+    for (const f of (Array.isArray(raw.firs) ? raw.firs : [])){
+      if (!f || typeof f !== "object") continue;
+      let id = String(f.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
+      while (!id || fids.has(id)) id = "FIR_" + Math.random().toString(36).slice(2, 7);
+      fids.add(id);
+      firs.push({ id, name: String(f.name || "").trim().toUpperCase().slice(0, 12) || id });
+    }
+    if (!firs.length){ firs.push({ id: "EDWW", name: "EDWW" }); fids.add("EDWW"); }
     const ids = new Set();
     const areas = [];
     for (const a of raw.areas){
@@ -360,12 +380,16 @@
         .map(s => String(s).toUpperCase().trim()).filter(s => ICAO_RE.test(s)));
       const tactical = sanitizeTactical(a.tactical);
       const tra = parseTraNames((Array.isArray(a.tra) ? a.tra : []).join(" ")).slice(0, 40);
-      areas.push({ id, name, stations, tactical, tra });
+      areas.push({ id, fir: fids.has(a.fir) ? a.fir : firs[0].id, name, stations, tactical, tra });
     }
     if (!areas.length) return null;
-
-    const active = areas.some(a => a.id === raw.active) ? raw.active : areas[0].id;
-    return { version: 1, active, areas };
+    for (const f of firs){                              // every FIR needs at least one area
+      if (!areas.some(a => a.fir === f.id)){ let id = newId(); while (ids.has(id)) id = newId(); ids.add(id); areas.push({ id, fir: f.id, name: "AREA 1", stations: [], tactical: [], tra: [] }); }
+    }
+    const activeFir = fids.has(raw.activeFir) ? raw.activeFir : firs[0].id;
+    const inFir = areas.filter(a => a.fir === activeFir);
+    const active = inFir.some(a => a.id === raw.active) ? raw.active : inFir[0].id;
+    return { version: 2, active, activeFir, firs, areas };
   }
 
   function loadConfig(){
@@ -385,7 +409,9 @@
 
   let config = loadConfig();
   const sync = { on: false, rev: 0, dirty: false, pushT: null, busy: false, last: 0, noteT: {}, sentAt: {} };
-  const activeArea = () => config.areas.find(a => a.id === config.active) || config.areas[0];
+  const curFir = () => config.firs.find(f => f.id === config.activeFir) || config.firs[0];
+  const firAreas = (fid) => config.areas.filter(a => a.fir === fid);
+  const activeArea = () => { const fa = firAreas(curFir().id); return fa.find(a => a.id === config.active) || fa[0] || config.areas[0]; };
 
   /* ------------------------------------------------------------------ */
   /* Board                                                               */
@@ -800,7 +826,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (!STATIONS.length){
       const e = document.createElement("div");
       e.className = "empty";
-      e.textContent = "No airports in this area. Open ⚙ AREAS to add some.";
+      e.textContent = "No airports in this area. Open ⚙ SETTINGS to add some.";
       listEl.appendChild(e);
       return;
     }
@@ -1017,7 +1043,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     const secs = activeArea().tactical.filter(x => x.h.trim() || x.t.trim());
     if (!secs.length){
       const e = document.createElement("div"); e.className = "tac-empty";
-      e.textContent = "Nothing defined. Add sections under ⚙ AREAS → Tactical Arrangements.";
+      e.textContent = "Nothing defined. Add sections under ⚙ SETTINGS → Tactical Arrangements.";
       tacView.appendChild(e);
       return;
     }
@@ -1117,7 +1143,10 @@ function extractRunwaysFromAtis(textLinesOrString) {
       const re = new RegExp(`^${st}(_[A-Z0-9]{1,3})?_TWR$`);
       for (const c of online.list.filter(c => re.test(c.callsign))){ tw.appendChild(line(`${st} TWR`, c)); n++; }
     }
+    const fir = curFir().name, firIcao = /^[A-Z]{4}$/.test(fir);
+    const apts = new Set(firAreas(curFir().id).flatMap(a => a.stations));
     const cs = online.list.filter(c => /^(ED|ET)[A-Z0-9]{2}(_[A-Z0-9]{1,3})*_(CTR|AFIS)$/.test(c.callsign))
+      .filter(c => !firIcao || (/_CTR$/.test(c.callsign) ? c.callsign.startsWith(fir) : apts.has(c.callsign.slice(0, 4))))
       .sort((a, b) => (/_CTR$/.test(a.callsign) ? 0 : 1) - (/_CTR$/.test(b.callsign) ? 0 : 1) || a.callsign.localeCompare(b.callsign));
     for (const c of cs) ct.appendChild(line(c.callsign, c));
     if (!cs.length && !n) ct.appendChild(noneEl("None online."));
@@ -1217,7 +1246,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (sync.busy){ sync.pushT = setTimeout(syncPush, 1500); return; }
     sync.busy = true;
     try{
-      const res = await fetch(SYNC_URL, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "cfg", rev: sync.rev, areas: config.areas }) });
+      const res = await fetch(SYNC_URL, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "cfg", rev: sync.rev, areas: config.areas, firs: config.firs }) });
       if (res.status === 409){ sync.dirty = false; sync.busy = false; await syncPull(true); }      // someone saved first: take theirs
       else if (res.ok){ const j = await res.json(); sync.rev = j.rev; sync.dirty = false; }
       else throw new Error("HTTP " + res.status);
@@ -1264,9 +1293,9 @@ function extractRunwaysFromAtis(textLinesOrString) {
       let mine = false; try { mine = !!localStorage.getItem(LS_KEY); } catch {}
       if (mine){ sync.dirty = true; syncPush(); }
     } else if (c.rev > sync.rev && (force || (!sync.dirty && !dlg.open))){
-      const n = sanitizeConfig({ areas: c.areas, active: config.active });
+      const n = sanitizeConfig({ areas: c.areas, firs: c.firs, active: config.active, activeFir: config.activeFir });
       if (n){
-        config.areas = n.areas; config.active = n.active; sync.rev = c.rev;
+        config.areas = n.areas; config.firs = n.firs; config.active = n.active; config.activeFir = n.activeFir; sync.rev = c.rev;
         saveLocal();
         if (dlg.open){ if (!config.areas.some(a => a.id === editId)) editId = config.active; renderSettings(); }
         applyArea();
@@ -1278,14 +1307,14 @@ function extractRunwaysFromAtis(textLinesOrString) {
   /* ---- tabs ---- */
   function renderTabs(){
     tabsEl.innerHTML = "";
-    for (const a of config.areas){
+    for (const a of firAreas(curFir().id)){
       const b = document.createElement("button");
-      b.className = "tab" + (a.id === config.active ? " active" : "");
+      b.className = "tab" + (a.id === activeArea().id ? " active" : "");
       b.textContent = a.name;
       b.addEventListener("click", () => {
-        if (a.id === config.active) return;
+        if (a.id === activeArea().id) return;
         config.active = a.id;
-        saveConfig();
+        saveLocal();                                    // which tab is open is personal, not shared
         applyArea();
       });
       tabsEl.appendChild(b);
@@ -1301,8 +1330,9 @@ function extractRunwaysFromAtis(textLinesOrString) {
   function applyArea(){
     const a = activeArea();
     STATIONS = [...a.stations];
-    $("areaTitle").textContent = a.name;
-    document.title = `METAR Board — ${a.name}`;
+    $("areaTitle").textContent = `${curFir().name} · ${a.name}`;
+    document.title = `METAR Board — ${curFir().name} ${a.name}`;
+    $("firBtn").textContent = `FIR: ${curFir().name}`;
     renderTabs();
     ensureRows();
     renderTactical();
@@ -1345,8 +1375,9 @@ function extractRunwaysFromAtis(textLinesOrString) {
   function createArea(copyFrom){
     let n = config.areas.length + 1;
     let name = copyFrom ? `${copyFrom.name} COPY`.slice(0, 24) : `AREA ${n}`;
-    const a = { id: newId(), name, stations: copyFrom ? [...copyFrom.stations] : [], tactical: copyFrom ? copyFrom.tactical.map(x => ({ ...x })) : [], tra: copyFrom ? [...copyFrom.tra] : [] };
+    const a = { id: newId(), fir: copyFrom ? copyFrom.fir : (dlg.open ? editArea().fir : curFir().id), name, stations: copyFrom ? [...copyFrom.stations] : [], tactical: copyFrom ? copyFrom.tactical.map(x => ({ ...x })) : [], tra: copyFrom ? [...copyFrom.tra] : [] };
     config.areas.push(a);
+    config.activeFir = a.fir;
     config.active = a.id;
     saveConfig();
     applyArea();
@@ -1356,9 +1387,10 @@ function extractRunwaysFromAtis(textLinesOrString) {
   const dlg = $("settings");
   let editId = null;
   const editArea = () => config.areas.find(a => a.id === editId) || activeArea();
+  const isActiveArea = (id) => id === activeArea().id;
 
   function openSettings(id){
-    editId = id || config.active;
+    editId = id || activeArea().id;
     renderSettings();
     $("ioMsg").textContent = ""; $("stMsg").textContent = "";
     if (!dlg.open) dlg.showModal();
@@ -1368,7 +1400,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
   function changed(){
     saveConfig();
     renderTabs();
-    if (editId === config.active){
+    if (isActiveArea(editId)){
       STATIONS = [...activeArea().stations];
       scheduleRebuild();
     }
@@ -1381,13 +1413,29 @@ function extractRunwaysFromAtis(textLinesOrString) {
     return true;
   }
 
+  // move an area up/down among the areas of its own FIR
+  function moveInFir(i, d){
+    const f = config.areas[i].fir; let j = i + d;
+    while (j >= 0 && j < config.areas.length && config.areas[j].fir !== f) j += d;
+    if (j < 0 || j >= config.areas.length) return false;
+    [config.areas[i], config.areas[j]] = [config.areas[j], config.areas[i]];
+    return true;
+  }
+
   function renderSettings(){
     const a = editArea();
     editId = a.id;
 
     const al = $("areaList");
     al.innerHTML = "";
+    const fl = $("firSel"); fl.innerHTML = "";
+    for (const f of config.firs){ const o = document.createElement("option"); o.value = f.id; o.textContent = f.name; fl.appendChild(o); }
+    fl.value = a.fir;
+    const fcur = config.firs.find(f => f.id === a.fir) || config.firs[0];
+    if (document.activeElement !== $("firName")) $("firName").value = fcur.name;
+    $("delFir").disabled = config.firs.length <= 1;
     config.areas.forEach((x, i) => {
+      if (x.fir !== a.fir) return;
       const line = document.createElement("div");
       line.className = "arealine" + (x.id === editId ? " sel" : "");
       const nm = document.createElement("button");
@@ -1395,15 +1443,15 @@ function extractRunwaysFromAtis(textLinesOrString) {
       nm.textContent = `${x.name} (${x.stations.length})`;
       nm.addEventListener("click", () => { editId = x.id; renderSettings(); });
       const up = document.createElement("button"); up.className = "btn sm"; up.textContent = "▲";
-      up.addEventListener("click", () => { if (moveItem(config.areas, i, -1)){ saveConfig(); renderTabs(); renderSettings(); } });
+      up.addEventListener("click", () => { if (moveInFir(i, -1)){ saveConfig(); renderTabs(); renderSettings(); } });
       const dn = document.createElement("button"); dn.className = "btn sm"; dn.textContent = "▼";
-      dn.addEventListener("click", () => { if (moveItem(config.areas, i, +1)){ saveConfig(); renderTabs(); renderSettings(); } });
+      dn.addEventListener("click", () => { if (moveInFir(i, +1)){ saveConfig(); renderTabs(); renderSettings(); } });
       line.append(nm, up, dn);
       al.appendChild(line);
     });
 
     $("areaName").value = a.name;
-    $("delArea").disabled = config.areas.length <= 1;
+    $("delArea").disabled = firAreas(a.fir).length <= 1;
 
     const sl = $("stList");
     sl.innerHTML = "";
@@ -1432,7 +1480,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     const a = editArea(), box = $("tacList");
     box.innerHTML = "";
     if (!a.tactical.length) box.innerHTML = '<div class="hint" style="margin:0 0 6px">No sections yet. Press + ADD SECTION.</div>';
-    const live = () => { saveConfig(); if (a.id === config.active) renderTactical(); };
+    const live = () => { saveConfig(); if (isActiveArea(a.id)) renderTactical(); };
     a.tactical.forEach((x, i) => {
       const wrap = document.createElement("div"); wrap.className = "tacsec";
       const hd = document.createElement("div"); hd.className = "hd";
@@ -1484,11 +1532,13 @@ function extractRunwaysFromAtis(textLinesOrString) {
   }
 
   twoStep($("delArea"), "CONFIRM?", () => {
-    if (config.areas.length <= 1) return;
+    const fid = editArea().fir;
+    if (firAreas(fid).length <= 1) return;
     const i = config.areas.findIndex(a => a.id === editId);
-    const wasActive = editId === config.active;
+    const wasActive = isActiveArea(editId);
     config.areas.splice(i, 1);
-    editId = config.areas[Math.max(0, i - 1)].id;
+    const rest = firAreas(fid);
+    editId = rest[0].id;
     if (wasActive) config.active = editId;
     saveConfig();
     if (wasActive) applyArea(); else renderTabs();
@@ -1509,9 +1559,9 @@ function extractRunwaysFromAtis(textLinesOrString) {
     a.name = e.target.value.trim().slice(0, 24) || a.id;
     saveConfig();
     renderTabs();
-    if (a.id === config.active){
-      $("areaTitle").textContent = a.name;
-      document.title = `METAR Board — ${a.name}`;
+    if (isActiveArea(a.id)){
+      $("areaTitle").textContent = `${curFir().name} · ${a.name}`;
+      document.title = `METAR Board — ${curFir().name} ${a.name}`;
     }
     // keep the area list label in sync without re-rendering (would steal focus)
     const sel = document.querySelector("#areaList .arealine.sel .nm");
@@ -1563,6 +1613,42 @@ function extractRunwaysFromAtis(textLinesOrString) {
     renderSettings();
     m.className = "msg okm";
     m.textContent = `Imported ${config.areas.length} area(s).`;
+  });
+
+  /* ---- FIRs ---- */
+  $("firSel").addEventListener("change", (e) => { editId = firAreas(e.target.value)[0].id; renderSettings(); });
+  $("firName").addEventListener("input", (e) => {
+    const f = config.firs.find(x => x.id === editArea().fir); if (!f) return;
+    f.name = e.target.value.trim().toUpperCase().slice(0, 12) || f.id;
+    saveConfig();
+    const o = $("firSel").querySelector(`option[value="${f.id}"]`); if (o) o.textContent = f.name;
+    if (f.id === curFir().id){ $("firBtn").textContent = `FIR: ${f.name}`; $("areaTitle").textContent = `${f.name} · ${activeArea().name}`; renderOnline(); }
+  });
+  $("newFir").addEventListener("click", () => {
+    const f = { id: "FIR_" + Date.now().toString(36), name: "NEW" };
+    config.firs.push(f);
+    const a = { id: newId(), fir: f.id, name: "AREA 1", stations: [], tactical: [], tra: [] };
+    config.areas.push(a);
+    config.activeFir = f.id; config.active = a.id;
+    saveConfig(); applyArea();
+    editId = a.id; renderSettings(); $("firName").focus(); $("firName").select();
+  });
+  twoStep($("delFir"), "CONFIRM?", () => {
+    if (config.firs.length <= 1) return;
+    const fid = editArea().fir, wasCur = fid === curFir().id;
+    config.areas = config.areas.filter(a => a.fir !== fid);
+    config.firs = config.firs.filter(f => f.id !== fid);
+    if (wasCur){ config.activeFir = config.firs[0].id; config.active = firAreas(config.activeFir)[0].id; }
+    editId = firAreas(config.firs[0].id)[0].id;
+    saveConfig(); applyArea(); renderSettings();
+  });
+  // toolbar FIR button: switch to the next FIR (everything on the page follows it)
+  $("firBtn").addEventListener("click", () => {
+    const i = config.firs.findIndex(f => f.id === curFir().id);
+    const nx = config.firs[(i + 1) % config.firs.length];
+    if (nx.id === curFir().id) return;
+    config.activeFir = nx.id; config.active = firAreas(nx.id)[0].id;
+    saveLocal(); applyArea();
   });
 
   /* ---- LoA / LoP viewer: PDFs read live from the VATGER-Nav/loa repository (via /api/docs) ---- */
