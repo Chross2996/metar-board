@@ -37,6 +37,9 @@
   .toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 8px;background:var(--bar);border-bottom:2px solid var(--edge)}
   .toolbar .sp{flex:1}
   .toolbar .btn{background:var(--bar);color:#fff;border:1px solid;border-color:#d8eefb #000 #000 #d8eefb;box-shadow:inset 1px 1px 0 rgba(255,255,255,.45),inset -1px -1px 0 rgba(0,0,0,.45);text-shadow:0 1px 0 rgba(0,40,70,.35)}
+  #firMenu{position:absolute;right:0;top:calc(100% + 3px);z-index:50;min-width:100%;background:var(--bar);border:1px solid;border-color:#d8eefb #000 #000 #d8eefb;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+  #firMenu button{display:block;width:100%;text-align:left;padding:6px 14px;border:0;background:transparent;color:#fff;font:700 12px var(--mono);letter-spacing:.3px;cursor:pointer;white-space:nowrap}
+  #firMenu button:hover{background:#4aa6d6} #firMenu button.cur{background:#0a5fb5}
   .toolbar .btn:hover{background:#4aa6d6}
   .toolbar .btn:active{background:#237aa8;border-color:#000 #d8eefb #d8eefb #000;box-shadow:inset -1px -1px 0 rgba(255,255,255,.45),inset 1px 1px 0 rgba(0,0,0,.45)}
   .btn,select,input[type=text],textarea{font-family:var(--sans);font-size:12px;color:var(--ink)}
@@ -201,7 +204,7 @@
     <span class="sp"></span>
     <span class="pill" id="statusPill">STATUS: <b id="statusText" class="ok">IDLE</b></span>
     <span class="pill">UTC: <span id="utcClock">--:--:--</span></span>
-    <button class="btn" id="firBtn" title="Switch FIR">FIR</button>
+    <span style="position:relative"><button class="btn" id="firBtn" title="Switch FIR">FIR</button><div id="firMenu" hidden></div></span>
     <button class="btn" id="areasBtn" title="Settings: FIRs, areas and airports">⚙ SETTINGS</button>
   </div>
 
@@ -1642,14 +1645,27 @@ function extractRunwaysFromAtis(textLinesOrString) {
     editId = firAreas(config.firs[0].id)[0].id;
     saveConfig(); applyArea(); renderSettings();
   });
-  // toolbar FIR button: switch to the next FIR (everything on the page follows it)
-  $("firBtn").addEventListener("click", () => {
-    const i = config.firs.findIndex(f => f.id === curFir().id);
-    const nx = config.firs[(i + 1) % config.firs.length];
-    if (nx.id === curFir().id) return;
-    config.activeFir = nx.id; config.active = firAreas(nx.id)[0].id;
-    saveLocal(); applyArea();
+  // toolbar FIR button: drop-down list of FIRs (everything on the page follows the chosen one)
+  const firMenu = $("firMenu");
+  function firMenuClose(){ firMenu.hidden = true; }
+  $("firBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!firMenu.hidden){ firMenuClose(); return; }
+    firMenu.innerHTML = "";
+    for (const f of config.firs){
+      const b = document.createElement("button"); b.textContent = f.name; if (f.id === curFir().id) b.className = "cur";
+      b.addEventListener("click", (ev) => {
+        ev.stopPropagation(); firMenuClose();
+        if (f.id === curFir().id) return;
+        config.activeFir = f.id; config.active = firAreas(f.id)[0].id;
+        saveLocal(); applyArea();
+      });
+      firMenu.appendChild(b);
+    }
+    firMenu.hidden = false;
   });
+  document.addEventListener("click", firMenuClose);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") firMenuClose(); });
 
   /* ---- LoA / LoP viewer: PDFs read live from the VATGER-Nav/loa repository (via /api/docs) ---- */
   const loaDlg = $("loa");
