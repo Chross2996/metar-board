@@ -194,7 +194,7 @@
     </div>
   
     <div class="bottom">
-      <div class="panel"><div class="ph">TRAs &amp; EDR/Ds</div><div class="pb" id="traBody"></div></div>
+      <div class="panel"><div class="ph">Reserved Areas</div><div class="pb" id="traBody"></div></div>
     </div>
   </div>
 
@@ -229,14 +229,6 @@
           <button class="btn" id="stAddBtn">ADD</button>
         </div>
         <div class="msg" id="stMsg"></div>
-      </div>
-    </div>
-
-    <div class="col full">
-      <h4>TRAs &amp; EDR/Ds (selected area)</h4>
-      <div class="box">
-        <input type="text" id="traInput" style="width:100%" placeholder="Area names as in vLARA, e.g. BASIC1B BASIC2B" autocomplete="off" spellcheck="false">
-        <div class="hint">Comma or space separated, * works as a wildcard. Every name is always listed: “Not Active”, or “Active, times, altitudes” (from the vLARA reservations, UTC) while a reservation is running. A * name lists every matching active area. Press Enter or leave the field to save.</div>
       </div>
     </div>
 
@@ -941,10 +933,10 @@ function extractRunwaysFromAtis(textLinesOrString) {
     }
   }
 
-  /* ---- TRAs & EDR/Ds (vLARA reservations via /api/tra) ---- */
+  /* ---- Reserved Areas (vLARA reservations via /api/tra) ---- */
   const TRA_URL = "/api/tra";
   const tra = { entries: [], ok: false, fails: 0, last: 0, busy: false };
-  const anyTra = () => config.areas.some(a => a.tra.length);
+  const anyTra = () => true;   // the Reserved Areas list is the same for every area tab
 
   // one line: NAME  Not Active   or   NAME  Active, times, altitudes
   function entEl(name, on, times, alt, note){
@@ -985,21 +977,23 @@ function extractRunwaysFromAtis(textLinesOrString) {
     ? new RegExp("^" + pat.replace(/[.\-]/g, "\\$&").replace(/\*/g, ".*") + "$").test(name)
     : pat === name;
 
+  // Reserved Areas: every vLARA reservation that touches today (UTC), one line each: Area Name, Time Active, Altitude
   function renderBottom(){
-    const area = activeArea(), now = Date.now();
+    const now = Date.now();
     const tb = $("traBody"); tb.innerHTML = "";
-    if (!area.tra.length){ tb.appendChild(noneEl("Nothing defined. Add area names under ⚙ AREAS → TRAs & EDR/Ds.")); return; }
     tb.classList.toggle("stale", tra.fails >= 3);
-    for (const pat of area.tra){
-      if (!tra.ok){ tb.appendChild(entEl(pat, false, "", "", tra.fails ? "No data" : "Loading…")); continue; }
-      const seen = new Set(); let n = 0;
-      for (const e of tra.entries){
-        if (!traMatch(pat, e.name) || traStatus(e, now) !== "on") continue;
-        const key = `${e.name}|${e.t1}|${e.t2}|${e.lo}|${e.hi}`; if (seen.has(key)) continue; seen.add(key);
-        tb.appendChild(entEl(e.name, true, `${fmtZ(e.t1)}-${fmtZ(e.t2)}Z`, `${fmtAltFt(e.lo)}-${fmtAltFt(e.hi)}`)); n++;
-      }
-      if (!n) tb.appendChild(entEl(pat, false));
+    if (!tra.ok){ tb.appendChild(noneEl(tra.fails ? "No data" : "Loading…")); return; }
+    const u = new Date(now), d0 = Date.UTC(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate()), d1 = d0 + 86400000;
+    const seen = new Set();
+    const list = tra.entries.filter(e => e.t1 < d1 && e.t2 > d0).sort((a, b) => a.t1 - b.t1 || a.name.localeCompare(b.name));
+    for (const e of list){
+      const key = `${e.name}|${e.t1}|${e.t2}|${e.lo}|${e.hi}`; if (seen.has(key)) continue; seen.add(key);
+      const d = document.createElement("div"); d.className = "ent" + (traStatus(e, now) === "on" ? " on" : "");
+      const b = document.createElement("b"); b.textContent = e.name;
+      d.append(b, document.createTextNode(`  ${fmtZ(e.t1)}-${fmtZ(e.t2)}Z, ${fmtAltFt(e.lo)}-${fmtAltFt(e.hi)}`));
+      d.title = d.textContent; tb.appendChild(d);
     }
+    if (!seen.size) tb.appendChild(noneEl("No reserved areas today."));
   }
 
   async function refreshTra(force){
@@ -1156,7 +1150,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
     const sl = $("stList");
     sl.innerHTML = "";
     renderTacSettings();
-    $("traInput").value = a.tra.join(", ");
     if (!a.stations.length){
       sl.innerHTML = '<div class="hint">No airports yet — add some below.</div>';
     }
@@ -1176,17 +1169,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
 
   }
 
-  function saveTra(){
-    const a = editArea();
-    const had = anyTra();
-    a.tra = parseTraNames($("traInput").value).slice(0, 40);
-    saveConfig();
-    $("traInput").value = a.tra.join(", ");
-    if (a.id === config.active) renderBottom();
-    if (anyTra() && (!had || !tra.ok)) refreshTra(true);
-  }
-  $("traInput").addEventListener("change", saveTra);
-  $("traInput").addEventListener("keydown", (e) => { if (e.key === "Enter"){ e.preventDefault(); saveTra(); } });
 
   function renderTacSettings(){
     const a = editArea(), box = $("tacList");
