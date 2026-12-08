@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>METAR Board — Login</title>
+<style>
+  @font-face{font-family:"Cousine";font-style:normal;font-weight:700;font-display:swap;src:url("fonts/cousine-latin-700-normal.woff2") format("woff2")}
+  :root{--panel:#b9d8e5;--edge:#4a6f88;--ink:#08233a;--bar:#2f8fc0;--mono:"Cousine","Liberation Mono","Courier New",monospace}
+  *{box-sizing:border-box;font-weight:700}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--panel);color:var(--ink);font-family:var(--mono)}
+  .box{width:min(420px,92vw);border:3px solid var(--edge);background:#c6e2ee}
+  .hd{padding:8px 12px;background:var(--bar);color:#fff;text-transform:uppercase;letter-spacing:.4px;font-size:15px}
+  form{padding:16px 14px;display:flex;flex-direction:column;gap:10px}
+  label{font-size:12px;text-transform:uppercase;letter-spacing:.3px}
+  input[type=password]{font-family:var(--mono);font-size:15px;padding:7px 8px;background:#f4fbff;border:1px solid #5f8fb0;border-radius:2px;outline:none}
+  input[type=password]:focus{border-color:#0a5fb5;box-shadow:0 0 0 1px #0a5fb5}
+  button{align-self:flex-start;font-family:var(--mono);font-size:13px;padding:6px 16px;color:var(--ink);cursor:pointer;background:linear-gradient(#f0f6f9,#b7c9d3);border:1px solid #5f7d8f;border-bottom-color:#3d5666;border-right-color:#3d5666;border-radius:2px}
+  button:hover{background:linear-gradient(#fff,#c8d9e2)}
+  #msg{min-height:1.2em;font-size:13px;color:#a01818}
+  #msg.ok{color:#0b5a2e}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="hd">METAR Board</div>
+  <form method="post" action="/api/login">
+    <label for="pw">Password</label>
+    <input id="pw" name="password" type="password" autocomplete="current-password" autofocus required>
+    <input type="hidden" name="next" id="next" value="/">
+    <div id="msg"></div>
+    <button type="submit">LOGIN</button>
+  </form>
+</div>
+<script>
+  var q = new URLSearchParams(location.search), m = document.getElementById("msg");
+  var t = { bad: "Wrong password.", wait: "Too many attempts. Please wait 15 minutes.", out: "You have been logged out." };
+  if (t[q.get("e")]) { m.textContent = t[q.get("e")]; if (q.get("e") === "out") m.className = "ok"; }
+  var n = q.get("next"); if (n && /^\/(?![\/\\])[\w\-.\/?=&%]*$/.test(n)) document.getElementById("next").value = n;
+</script>
+</body>
+</html>
