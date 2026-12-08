@@ -1234,6 +1234,13 @@ function extractRunwaysFromAtis(textLinesOrString) {
     }
     return true;
   }
+  // active period as ddhhmm-ddhhmmZ (UTC); open end shown as UFN
+  const notamPeriod = (n) => {
+    const f = t => { const d = new Date(t), p = v => String(v).padStart(2, "0"); return `${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}`; };
+    const a = n.start && isFinite(n.start) ? f(n.start) : "", b = n.end && isFinite(n.end) ? f(n.end) + "Z" : "UFN";
+    const per = a ? `${a}-${b}` : (n.end ? `UNTIL ${b}` : "");
+    return per ? `${per}${n.schedule ? " " + n.schedule : ""}` : (n.schedule || "");
+  };
   function renderNotams(){
     const now = Date.now();
     for (const s of STATIONS){
@@ -1244,7 +1251,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
         if (n.loc !== s || seen.has(n.id) || !notamActive(n, now)) continue;
         seen.add(n.id);
         const d = document.createElement("div");
-        d.textContent = n.text;
+        d.textContent = `${n.text} ${notamPeriod(n)}`;
         d.title = `${n.id}  ${n.schedule || ""}`.trim();
         el.appendChild(d);
       }
