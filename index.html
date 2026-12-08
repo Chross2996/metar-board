@@ -82,6 +82,9 @@
   .metar .tag{color:var(--red);font-weight:700}
   .metar.stale{opacity:.55}
   .metar.changed{background:#fff3a8;outline:1px solid #d9b800}
+  .hl{background:#fff3a8;outline:1px solid #d9b800}
+  .qnh.hl,.wind.hl,.rwy.hl{width:fit-content}
+  .xmc .t{display:inline-block;padding:0 3px}
   .lvo{display:none;font-size:12px;font-weight:700;padding:2px 6px;background:var(--amber);color:#3a2400;border:1px solid #8a6000;border-radius:2px;text-align:center}
   .lvo.on{display:inline-block}
   .empty{padding:24px;text-align:center;color:#244a63;font-size:13px}
@@ -796,8 +799,37 @@ function extractRunwaysFromAtis(textLinesOrString) {
     const x = $(`xmc_${station}`); if (!x) return;
     const c = raw ? metarXmc(raw) : "";
     x.className = "xmc" + (c ? " " + c : "");
-    if (c === "LVP"){ x.textContent = ""; const b = document.createElement("span"); b.className = "b"; b.textContent = "LVP"; x.appendChild(b); }
-    else x.textContent = c;
+    x.textContent = "";
+    const t = document.createElement("span"); t.className = "t";
+    if (c === "LVP"){ const b = document.createElement("span"); b.className = "b"; b.textContent = "LVP"; t.appendChild(b); }
+    else t.textContent = c;
+    x.appendChild(t);
+    hlUpdate(station, "xmc", c, t);
+  }
+
+  /* ---- a changed runway / condition / QNH / wind is highlighted for 2 minutes (same colour as a changed METAR) ---- */
+  const HL_MS = 120000, HL_GRACE = 90000;       // grace: the first fill after loading a station is not a "change"
+  const hl = new Map(), born = new Map();
+  function hlUpdate(station, field, text, el){
+    const now = Date.now(), key = station + ":" + field;
+    if (!born.has(station)) born.set(station, now);
+    let r = hl.get(key);
+    if (!r){ r = { val: text, until: 0 }; hl.set(key, r); }
+    else if (r.val !== text){
+      if (now - born.get(station) > HL_GRACE) r.until = now + HL_MS;
+      r.val = text;
+    }
+    if (el) el.classList.toggle("hl", now < r.until);
+  }
+  function hlExpire(){
+    const now = Date.now();
+    for (const [key, r] of hl){
+      if (!r.until || now < r.until) continue;
+      r.until = 0;
+      const [st, f] = key.split(":");
+      const el = f === "xmc" ? document.querySelector(`#xmc_${st} .t`) : $(`${f}_${st}`);
+      if (el) el.classList.remove("hl");
+    }
   }
 
   // METAR text: "[ATIS] METAR ddhhmm" on the first line, the report on the next (like the real system)
@@ -829,6 +861,8 @@ function extractRunwaysFromAtis(textLinesOrString) {
 
     $(`qnh_${station}`).textContent = fmtQnh(item).replace(/^Q/, "");
     $(`wind_${station}`).textContent = fmtWind(item);
+    hlUpdate(station, "qnh", $(`qnh_${station}`).textContent, $(`qnh_${station}`));
+    hlUpdate(station, "wind", $(`wind_${station}`).textContent, $(`wind_${station}`));
 
 
     const met = $(`metar_${station}`);
@@ -907,6 +941,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
         state.rwy.set(s, txt);
         const cell = $(`rwy_${s}`);
         if (cell) cell.textContent = txt;
+        hlUpdate(s, "rwy", txt, cell);
       }
     } catch {}
   }
@@ -929,6 +964,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
 
   // a light tick every 10 s checks whether 60 s have passed; nothing is fetched while the tab is hidden
   function tick(){
+    hlExpire();
     if (document.hidden) return;
     pollMetars(false);
     if (Date.now() - lastAtis >= REFRESH_MS) refreshAtis(true);
@@ -1092,6 +1128,8 @@ function extractRunwaysFromAtis(textLinesOrString) {
       if (item){
         $(`qnh_${s}`).textContent = fmtQnh(item).replace(/^Q/, "");
         $(`wind_${s}`).textContent = fmtWind(item);
+        hlUpdate(s, "qnh", $(`qnh_${s}`).textContent, $(`qnh_${s}`));
+        hlUpdate(s, "wind", $(`wind_${s}`).textContent, $(`wind_${s}`));
         renderMetar(s);
         const met = $(`metar_${s}`), raw = (item.rawOb ?? "") || "", prev = state.lastRaw.get(s);
         met.classList.toggle("changed", !!(prev && raw && prev !== raw));   // new report arrived while this area was hidden
@@ -1099,7 +1137,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
         met.classList.toggle("stale", Date.now() - (state.at.get(s) || 0) > 2 * intervalMs());
       }
       const rw = state.rwy.get(s);
-      if (rw) $(`rwy_${s}`).textContent = rw;
+      if (rw){ $(`rwy_${s}`).textContent = rw; hlUpdate(s, "rwy", rw, $(`rwy_${s}`)); }
       if (state.atis.has(s)) setAtisCell(s, state.atis.get(s));
     }
     refreshAll(false);            // only fetches what is due (e.g. airports never loaded yet)
