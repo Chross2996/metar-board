@@ -1562,8 +1562,9 @@ function extractRunwaysFromAtis(textLinesOrString) {
     m.textContent = `Imported ${config.areas.length} area(s).`;
   });
 
-  /* ---- LoA / LoP viewer: PDFs from VATGER-Nav/loa, hosted under /docs ---- */
+  /* ---- LoA / LoP viewer: PDFs read live from the VATGER-Nav/loa repository (via /api/docs) ---- */
   const loaDlg = $("loa");
+  const docUrl = (f) => `/api/docs?f=${encodeURIComponent(f)}#view=FitH`;
   let loaDocs = null, loaSel = "";
   function loaRender(){
     const q = $("loaFilter").value.trim().toLowerCase(), box = $("loaList"); box.innerHTML = "";
@@ -1574,7 +1575,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
       if (g !== last){ const h = document.createElement("div"); h.className = "g"; h.textContent = g; box.appendChild(h); last = g; }
       const b = document.createElement("button"); b.className = d.f === loaSel ? "sel" : "";
       b.textContent = d.n; const sm = document.createElement("small"); sm.textContent = `${d.f.replace(".pdf", "")}${d.e ? " · effective " + d.e : ""}`; b.appendChild(sm);
-      b.addEventListener("click", () => { loaSel = d.f; try { localStorage.setItem("loaSel", d.f); } catch {} $("loaFrame").src = `/docs/${encodeURIComponent(d.f)}#view=FitH`; loaRender(); });
+      b.addEventListener("click", () => { loaSel = d.f; try { localStorage.setItem("loaSel", d.f); } catch {} $("loaFrame").src = docUrl(d.f); loaRender(); });
       box.appendChild(b);
     }
     if (!box.children.length) box.innerHTML = '<div class="none" style="padding:8px;font-size:12px">No match.</div>';
@@ -1582,11 +1583,13 @@ function extractRunwaysFromAtis(textLinesOrString) {
   $("loaBtn").addEventListener("click", async () => {
     loaDlg.showModal();
     if (!loaDocs){
-      try { loaDocs = await (await fetch("/docs/docs.json")).json(); } catch { loaDocs = []; }
+      try { loaDocs = await (await fetch("/api/docs")).json(); } catch { loaDocs = []; }
+      if (!Array.isArray(loaDocs)) loaDocs = [];
+      loaDocs.sort((x, y) => (x.f.startsWith("LOP") ? 0 : 1) - (y.f.startsWith("LOP") ? 0 : 1) || x.n.localeCompare(y.n));
       try { loaSel = localStorage.getItem("loaSel") || ""; } catch {}
       if (!loaDocs.some(d => d.f === loaSel)) loaSel = "";
       loaRender();
-      if (loaSel) $("loaFrame").src = `/docs/${encodeURIComponent(loaSel)}#view=FitH`;
+      if (loaSel) $("loaFrame").src = docUrl(loaSel);
     }
     $("loaFilter").focus();
   });
