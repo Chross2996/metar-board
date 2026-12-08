@@ -1564,7 +1564,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
 
   /* ---- LoA / LoP viewer: PDFs read live from the VATGER-Nav/loa repository (via /api/docs) ---- */
   const loaDlg = $("loa");
-  const docUrl = (f) => `/api/docs?f=${encodeURIComponent(f)}#view=FitH`;
+  const docUrl = (f) => `/api/docs?f=${encodeURIComponent(f)}#view=FitH&navpanes=0`;
   let loaDocs = null, loaSel = "";
   function loaRender(){
     const q = $("loaFilter").value.trim().toLowerCase(), box = $("loaList"); box.innerHTML = "";
