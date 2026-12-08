@@ -68,7 +68,8 @@
   .row{flex:1 0 auto;display:grid;grid-template-columns:clamp(128px,11vw,170px) 38px 106px minmax(0,1fr) 54px;column-gap:8px;align-items:start;padding:3px 10px 3px;border-bottom:1px solid var(--line)}
   .row:last-child{border-bottom:0}
   .icao{font-size:clamp(21px,2.45vh,34px);line-height:1.02;color:#000;letter-spacing:.5px}
-  .xmc{margin-left:.5em;font-size:.55em;letter-spacing:.5px;vertical-align:.18em}
+  .c-icao .icao{display:flex;align-items:baseline}
+  .xmc{flex:1;margin-right:-27px;text-align:center;font-size:.55em;letter-spacing:.5px;position:relative;top:-.2em}
   .xmc.VMC{color:rgba(10,47,143,.35)}
   .xmc.IMC{color:var(--navy)}
   .xmc.LVP{color:#d4a000}
