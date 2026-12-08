@@ -1574,7 +1574,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
       const g = d.f.startsWith("LOP") ? "Letters of Procedure" : "Letters of Agreement";
       if (g !== last){ const h = document.createElement("div"); h.className = "g"; h.textContent = g; box.appendChild(h); last = g; }
       const b = document.createElement("button"); b.className = d.f === loaSel ? "sel" : "";
-      b.textContent = d.n; const sm = document.createElement("small"); sm.textContent = `${d.f.replace(".pdf", "")}${d.e ? " · effective " + d.e : ""}`; b.appendChild(sm);
+      b.textContent = d.n;
       b.addEventListener("click", () => { loaSel = d.f; try { localStorage.setItem("loaSel", d.f); } catch {} $("loaFrame").src = docUrl(d.f); loaRender(); });
       box.appendChild(b);
     }
