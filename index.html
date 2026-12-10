@@ -152,7 +152,7 @@
   dialog#wx::backdrop{background:rgba(0,30,60,.55)}
   #wxMap{position:relative;flex:1;min-height:0;background:#10161d}
   #windy{position:absolute;inset:0}
-  #windy .wxapt{background:none!important;border:0!important;box-shadow:none!important;color:#ffd34d!important;font:700 10px var(--mono);padding:0 2px;text-shadow:0 0 3px #000,0 0 3px #000}
+  #windy .wxapt{background:none!important;border:0!important;box-shadow:none!important;color:#fff!important;font:700 13px var(--mono);padding:0 2px;text-shadow:0 0 3px #000,0 0 3px #000}
   .wxapt:before{display:none!important}
   #windy.zlow .wxapt{display:none}
   #wxMap{background:#0d1117}
@@ -1900,8 +1900,8 @@ function extractRunwaysFromAtis(textLinesOrString) {
         if (j && j.ok){
           L.polyline(j.lines, { color: "#cfd4d8", weight: 1, opacity: .85, interactive: false }).addTo(map);
           map.createPane("apt"); map.getPane("apt").style.zIndex = 460; map.getPane("apt").style.pointerEvents = "none";
-          (j.airports || []).forEach(a => L.circleMarker([a[1], a[2]], { pane: "apt", radius: 2.5, weight: 1, color: "#10161d", fillColor: "#ffd34d", fillOpacity: 1, interactive: false })
-            .bindTooltip(a[0], { pane: "apt", permanent: true, direction: "right", offset: [4, 0], className: "wxapt", opacity: 1 }).addTo(map));
+          (j.airports || []).forEach(a => L.circleMarker([a[1], a[2]], { pane: "apt", radius: 4, weight: 1.5, color: "#ffffff", fill: false, interactive: false })
+            .bindTooltip(a[0], { pane: "apt", permanent: true, direction: "top", offset: [0, -4], className: "wxapt", opacity: 1 }).addTo(map));
         }
         else wxMsg("Sector lines: " + ((j && j.error) || "not available"));
       }).catch(() => wxMsg("Sector lines could not be loaded."));
