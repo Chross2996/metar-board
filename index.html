@@ -147,6 +147,13 @@
 
 
   /* LoA / LoP viewer */
+  dialog#mlk{width:min(640px,94vw);padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
+  dialog#mlk::backdrop{background:rgba(0,30,60,.55)}
+  .mlkb{padding:10px}
+  #mlkIn{width:100%;font-family:var(--mono);font-size:16px;font-weight:700;text-transform:uppercase;margin-bottom:8px}
+  #mlkOut .it{border:1px solid #8fb0c3;background:#e4f1f8;padding:6px 8px;margin-bottom:6px;font-family:var(--mono);font-size:14px;line-height:1.35;white-space:pre-wrap;word-break:break-word;color:#0b1d2b}
+  #mlkOut .it b{display:block;font-size:16px}
+  #mlkOut .none{font-size:12px;color:#244a63}
   dialog#loa{width:96vw;height:94vh;max-width:none;max-height:none;padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
   dialog#loa[open]{display:flex;flex-direction:column}
   dialog#loa::backdrop{background:rgba(0,30,60,.55)}
@@ -212,8 +219,9 @@
   <div class="toolbar">
     <a class="btn" id="chartsBtn" href="charts.html">CHARTS</a>
     <button class="btn" id="loaBtn">LOA</button>
+    <button class="btn" id="mlkBtn">METAR LOOKUP</button>
     <a class="btn" id="flowBtn" href="https://cdm.vatsimspain.es/atm/index.php" target="_blank" rel="noopener">FLOW</a>
-    <a class="btn" id="kbBtn" href="https://knowledgebase.vatsim-germany.org/" target="_blank" rel="noopener">KNOWLEDGEBASE</a>
+    <a class="btn" id="kbBtn" href="https://knowledgebase.vatsim-germany.org/" target="_blank" rel="noopener" title="Knowledge base">KB</a>
     <button class="btn" id="refreshBtn">REFRESH</button>
     <span class="sp"></span>
     <span class="pill" id="statusPill">STATUS: <b id="statusText" class="ok">IDLE</b></span>
@@ -245,6 +253,14 @@
 
   <div class="foot"></div>
 </div>
+
+<dialog id="mlk">
+  <div class="dh"><span>METAR LOOKUP</span><button class="btn sm" id="mlkClose">✕</button></div>
+  <div class="mlkb">
+    <input type="text" id="mlkIn" maxlength="40" placeholder="Airport ICAO, e.g. EDDH (several: EDDH EDDM)" autocomplete="off" spellcheck="false">
+    <div id="mlkOut"></div>
+  </div>
+</dialog>
 
 <dialog id="loa">
   <div class="dh"><span>LETTERS OF AGREEMENT / PROCEDURES</span><button class="btn sm" id="loaClose">✕</button></div>
@@ -1783,6 +1799,33 @@ function extractRunwaysFromAtis(textLinesOrString) {
     }
     if (!box.children.length) box.innerHTML = '<div class="none" style="padding:8px;font-size:12px">No match.</div>';
   }
+  /* ---- METAR lookup window ---- */
+  const mlk = $("mlk"), mlkIn = $("mlkIn"), mlkOut = $("mlkOut");
+  let mlkSeq = 0, mlkT = null;
+  async function mlkRun(){
+    const ids = uniq(mlkIn.value.toUpperCase().split(/[^A-Z0-9]+/).filter(x => ICAO_RE.test(x))).slice(0, 8);
+    const seq = ++mlkSeq;
+    mlkOut.innerHTML = "";
+    if (!ids.length){ if (mlkIn.value.trim()){ const d = document.createElement("div"); d.className = "none"; d.textContent = "Enter a 4-letter ICAO code."; mlkOut.appendChild(d); } return; }
+    const ld = document.createElement("div"); ld.className = "none"; ld.textContent = "Loading…"; mlkOut.appendChild(ld);
+    let res = [], err = false;
+    try { res = await fetchMetarChunk(ids); } catch { err = true; }
+    if (seq !== mlkSeq) return;                                   // a newer lookup was started
+    mlkOut.innerHTML = "";
+    if (err){ const d = document.createElement("div"); d.className = "none"; d.textContent = "Could not load the METAR."; mlkOut.appendChild(d); return; }
+    for (const id of ids){
+      const m = res.find(x => x.icaoId === id);
+      const d = document.createElement("div"); d.className = "it";
+      const b = document.createElement("b"); b.textContent = id; d.appendChild(b);
+      d.appendChild(document.createTextNode(m ? m.rawOb : "No METAR available."));
+      mlkOut.appendChild(d);
+    }
+  }
+  mlkIn.addEventListener("input", () => { clearTimeout(mlkT); mlkT = setTimeout(mlkRun, 350); });
+  mlkIn.addEventListener("keydown", (e) => { if (e.key === "Enter"){ clearTimeout(mlkT); mlkRun(); } });
+  $("mlkBtn").addEventListener("click", () => { mlk.showModal(); mlkIn.focus(); mlkIn.select(); });
+  $("mlkClose").addEventListener("click", () => mlk.close());
+
   $("loaBtn").addEventListener("click", async () => {
     loaDlg.showModal();
     if (!loaDocs){
