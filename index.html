@@ -1886,8 +1886,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
       const map = wx.map = L.map($("windy"), { center: [51, 10], zoom: 6, minZoom: 3, maxZoom: 12, zoomControl: true });
       const ES = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
       L.tileLayer(ES + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 16, maxZoom: 16, attribution: "Map: Esri, HERE, Garmin, &copy; OpenStreetMap contributors" }).addTo(map);
-      map.createPane("lbl"); map.getPane("lbl").style.zIndex = 450; map.getPane("lbl").style.pointerEvents = "none";
-      L.tileLayer(ES + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", { pane: "lbl", maxNativeZoom: 16, maxZoom: 16, opacity: .8 }).addTo(map);
       wx.started = true; wxMsg("");
       fetch("/api/sectors").then(r => r.json()).then(j => {
         if (j && j.ok) L.polyline(j.lines, { color: "#cfd4d8", weight: 1, opacity: .85, interactive: false }).addTo(map);
