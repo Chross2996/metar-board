@@ -7,9 +7,17 @@ const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const MAX_CFG = 150000, MAX_NOTE = 20000, TTL = 15;
 let ready = false;
 
+// Notes are daily: they are deleted at 02:00 UTC. Returns the most recent 02:00 UTC as ms.
+function lastReset() {
+  const d = new Date(), b = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 2);
+  return b <= Date.now() ? b : b - 864e5;
+}
+
 async function init(db) {
   if (ready) return;
   await db.exec("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1)");
+  try { await db.exec("ALTER TABLE kv ADD COLUMN ts INTEGER"); } catch {}   // when a note was last written (ms); exists already after the first run
+  await db.prepare("UPDATE kv SET ts = ? WHERE ts IS NULL").bind(Date.now()).run();
   ready = true;
 }
 
@@ -22,6 +30,7 @@ export async function onRequestGet({ request, env }) {
   if (hit) return hit;
   try {
     await init(db);
+    await db.prepare("DELETE FROM kv WHERE k LIKE 'note:%' AND ts < ?").bind(lastReset()).run();
     const rows = (await db.prepare("SELECT k, v, rev FROM kv").all()).results || [];
     let cfg = null; const notes = {};
     for (const r of rows) {
@@ -69,7 +78,7 @@ export async function onRequestPut({ request, env }) {
       const row = await db.prepare("SELECT v FROM kv WHERE k = 'cfg'").first();
       let ids = []; try { const o = JSON.parse(row?.v || "[]"); ids = (Array.isArray(o) ? o : o.areas || []).map((a) => a.id); } catch {}
       if (!ids.includes(id)) return J({ ok: false, error: "unknown area" }, 400);   // notes only for existing areas
-      await db.prepare("INSERT INTO kv (k, v, rev) VALUES (?, ?, 1) ON CONFLICT(k) DO UPDATE SET v = excluded.v, rev = rev + 1").bind("note:" + id, text).run();
+      await db.prepare("INSERT INTO kv (k, v, rev, ts) VALUES (?, ?, 1, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, rev = rev + 1, ts = excluded.ts").bind("note:" + id, text, Date.now()).run();
       await cache.delete(key);
       return J({ ok: true });
     }

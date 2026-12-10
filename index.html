@@ -1298,10 +1298,32 @@ function extractRunwaysFromAtis(textLinesOrString) {
   const notesEl = $("notes");
   const notesKey = () => `notes_${activeArea().id}`;
   function renderNotes(){
+    sweepNotes();
     try { notesEl.value = localStorage.getItem(notesKey()) || ""; } catch { notesEl.value = ""; }
   }
+  // Notes are daily: everything older than the last 02:00 UTC is deleted (here and, via the server, for everyone)
+  const noteTsKey = (id) => `notests_${id}`;
+  function lastNoteReset(){
+    const d = new Date(), b = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 2);
+    return b <= Date.now() ? b : b - 864e5;
+  }
+  function sweepNotes(){
+    const b = lastNoteReset();
+    try{
+      for (const a of config.areas){
+        const k = `notes_${a.id}`, local = localStorage.getItem(k);
+        if (!local) continue;
+        const ts = Number(localStorage.getItem(noteTsKey(a.id)));
+        if (!ts){ localStorage.setItem(noteTsKey(a.id), String(Date.now())); continue; }     // note from before this feature: starts its day now
+        if (ts < b){
+          localStorage.removeItem(k); localStorage.removeItem(noteTsKey(a.id));
+          if (a.id === activeArea().id) notesEl.value = "";
+        }
+      }
+    } catch {}
+  }
   notesEl.addEventListener("input", () => {
-    try { localStorage.setItem(notesKey(), notesEl.value); } catch {}
+    try { localStorage.setItem(notesKey(), notesEl.value); localStorage.setItem(noteTsKey(activeArea().id), String(Date.now())); } catch {}
     if (sync.on) pushNote(activeArea().id);
   });
 
@@ -1339,11 +1361,12 @@ function extractRunwaysFromAtis(textLinesOrString) {
     }, delay);
   }
   function syncNotes(remote){
+    sweepNotes();
     for (const id of Object.keys(remote)){
       let local = ""; try { local = localStorage.getItem(noteLS(id)) || ""; } catch {}
       const r = String(remote[id]);
       if (r === local || sync.noteT[id] || Date.now() - (sync.sentAt[id] || 0) < 30000) continue;   // equal, or I have a newer edit of my own
-      try { localStorage.setItem(noteLS(id), r); } catch {}
+      try { localStorage.setItem(noteLS(id), r); localStorage.setItem(noteTsKey(id), String(Date.now())); } catch {}
       if (id === activeArea().id && document.activeElement !== notesEl) notesEl.value = r;
     }
     for (const a of config.areas){                      // notes that only exist in this browser are shared once
@@ -1377,6 +1400,8 @@ function extractRunwaysFromAtis(textLinesOrString) {
     }
     syncNotes(j.notes || {});
   }
+
+  setInterval(sweepNotes, 60000);
 
   /* ---- tabs ---- */
   function renderTabs(){
