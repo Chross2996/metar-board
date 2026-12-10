@@ -272,9 +272,6 @@
         <select id="firSel" style="width:100%"></select>
         <input type="text" id="firName" maxlength="12" style="width:100%;margin:6px 0" placeholder="FIR name, e.g. EDWW" autocomplete="off" spellcheck="false">
         <div class="row2" style="margin-top:0"><button class="btn sm" id="newFir">+ NEW FIR</button><button class="btn sm danger" id="delFir">DELETE FIR</button></div>
-        <div class="hint" style="margin:8px 0 2px">Active Sectors: who to look for online. Station beginning (e.g. EDWW or EDDH) plus endings (e.g. _CTR _APP).</div>
-        <div id="secRules"></div>
-        <div class="row2" style="margin-top:4px"><button class="btn sm" id="secAdd">+ ADD</button></div>
       </div>
       <h4 style="margin-top:12px">Areas (tabs) in this FIR</h4>
       <div class="hint" id="shareNote" style="display:none;margin:0 0 6px">Shared: changes are saved for everyone who logs in, and show up on their boards within about a minute.</div>
@@ -298,6 +295,12 @@
           <button class="btn" id="stAddBtn">ADD</button>
         </div>
         <div class="msg" id="stMsg"></div>
+        <div style="font-size:11px;font-weight:700;margin:10px 0 2px">ACTIVE SECTORS (who to look for online)</div>
+        <div class="hint" style="margin:0 0 4px">Station beginning (e.g. EDWW or EDDH) and endings (e.g. _CTR _APP _TWR). Shown in the Active Sectors panel of this area.</div>
+        <div id="secRules"></div>
+        <div class="row2" style="margin-top:4px"><button class="btn sm" id="secAdd">+ ADD</button></div>
+        <div style="display:flex;gap:6px;margin-top:6px"><select id="secCopySel" style="flex:1;min-width:0"></select><button class="btn sm" id="secCopy">COPY</button></div>
+        <div class="hint" id="secCopyNote" style="margin:3px 0 0"></div>
       </div>
     </div>
 
@@ -403,7 +406,7 @@
       while (!id || fids.has(id)) id = "FIR_" + Math.random().toString(36).slice(2, 7);
       fids.add(id);
       const name = String(f.name || "").trim().toUpperCase().slice(0, 12) || id;
-      firs.push({ id, name, rules: Array.isArray(f.rules) ? sanitizeRules(f.rules) : [{ p: name, e: ["_CTR"] }] });
+      firs.push({ id, name, oldRules: Array.isArray(f.rules) ? sanitizeRules(f.rules) : null });
     }
     if (!firs.length){ firs.push({ id: "EDWW", name: "EDWW" }); fids.add("EDWW"); }
     const ids = new Set();
@@ -418,12 +421,16 @@
         .map(s => String(s).toUpperCase().trim()).filter(s => ICAO_RE.test(s)));
       const tactical = sanitizeTactical(a.tactical);
       const tra = parseTraNames((Array.isArray(a.tra) ? a.tra : []).join(" ")).slice(0, 40);
-      areas.push({ id, fir: fids.has(a.fir) ? a.fir : firs[0].id, name, stations, tactical, tra });
+      const afir = fids.has(a.fir) ? a.fir : firs[0].id;
+      const fo = firs.find(x => x.id === afir);
+      const rules = Array.isArray(a.rules) ? sanitizeRules(a.rules) : (fo && fo.oldRules ? fo.oldRules.map(r => ({ p: r.p, e: [...r.e] })) : [{ p: fo ? fo.name : afir, e: ["_CTR"] }]);   // rules used to be per FIR
+      areas.push({ id, fir: afir, name, stations, tactical, tra, rules });
     }
     if (!areas.length) return null;
     for (const f of firs){                              // every FIR needs at least one area
-      if (!areas.some(a => a.fir === f.id)){ let id = newId(); while (ids.has(id)) id = newId(); ids.add(id); areas.push({ id, fir: f.id, name: "AREA 1", stations: [], tactical: [], tra: [] }); }
+      if (!areas.some(a => a.fir === f.id)){ let id = newId(); while (ids.has(id)) id = newId(); ids.add(id); areas.push({ id, fir: f.id, name: "AREA 1", stations: [], tactical: [], tra: [], rules: [] }); }
     }
+    for (const f of firs) delete f.oldRules;
     const activeFir = fids.has(raw.activeFir) ? raw.activeFir : firs[0].id;
     const inFir = areas.filter(a => a.fir === activeFir);
     const active = inFir.some(a => a.id === raw.active) ? raw.active : inFir[0].id;
@@ -1126,38 +1133,29 @@ function extractRunwaysFromAtis(textLinesOrString) {
   const tacView = $("tacView");
   function renderSectors(){
     tacView.innerHTML = "";
-    const f = curFir();
+    const rules = activeArea().rules || [];
     const msg = (t) => { const e = document.createElement("div"); e.className = "tac-empty"; e.textContent = t; tacView.appendChild(e); };
-    const rules = f.rules || [];
-    if (!rules.length){ msg("Nothing to look for. Add rules under ⚙ SETTINGS → FIR."); return; }
+    if (!rules.length){ msg("Nothing to look for. Add rules under ⚙ SETTINGS → Selected area → Active Sectors."); return; }
     if (!online.ok){ msg(online.fails ? "No data" : "Loading…"); return; }
-    const CATS = ["CTR", "APP"];                       // only these two are categorised and shown
     for (const r of rules){
-      const h = document.createElement("div"); h.className = "th"; h.textContent = r.p.replace(/_+/g, " "); tacView.appendChild(h);
-      const endOk = (cs, cat) => cs.endsWith("_" + cat) && (!r.e.length || r.e.includes("_" + cat));
-      const mine = online.list.filter(c => c.callsign.startsWith(r.p));
-      let shown = 0;
-      for (const cat of CATS){
-        const hits = mine.filter(c => endOk(c.callsign, cat)).sort((a, b) => a.callsign.localeCompare(b.callsign));
-        if (!hits.length) continue;
-        const lb = document.createElement("div"); lb.className = "none"; lb.style.cssText += ";font-weight:700;margin-top:2px"; lb.textContent = cat; tacView.appendChild(lb);
-        for (const c of hits){
-          const d = document.createElement("div"); d.className = "ent on";
-          const b = document.createElement("b"); b.textContent = c.callsign.replace(/_+/g, " ");
-          d.append(b, document.createTextNode("  " + c.frequency)); d.title = `${c.callsign} ${c.frequency}`; tacView.appendChild(d); shown++;
-        }
+      const h = document.createElement("div"); h.className = "th"; h.textContent = (r.p + (r.e.length ? "  " + r.e.join(" ") : "")).replace(/_+/g, " ").replace(/ {3,}/g, "  "); tacView.appendChild(h);
+      const hits = online.list.filter(c => c.callsign.startsWith(r.p) && (!r.e.length || r.e.some(x => c.callsign.endsWith(x)))).sort((a, b) => a.callsign.localeCompare(b.callsign));
+      if (!hits.length){ const d = document.createElement("div"); d.className = "none"; d.textContent = "None online."; tacView.appendChild(d); continue; }
+      for (const c of hits){
+        const d = document.createElement("div"); d.className = "ent on";
+        const b = document.createElement("b"); b.textContent = c.callsign.replace(/_+/g, " ");
+        d.append(b, document.createTextNode("  " + c.frequency)); d.title = `${c.callsign} ${c.frequency}`; tacView.appendChild(d);
       }
-      if (!shown){ const d = document.createElement("div"); d.className = "none"; d.textContent = "None online."; tacView.appendChild(d); }
     }
   }
   const renderTactical = renderSectors;      // older call sites
-  // Settings: the rules of the FIR being edited
+  // Settings: the Active Sectors rules of the area being edited, and copying them to other areas
   function renderSecRules(){
-    const f = editFir(), box = $("secRules"); if (!f || !box) return;
+    const a = editArea(), box = $("secRules"); if (!a || !box) return;
     box.innerHTML = "";
-    const live = () => { saveConfig(); if (f.id === curFir().id) renderSectors(); };
-    f.rules = f.rules || [];
-    f.rules.forEach((r, i) => {
+    const live = () => { saveConfig(); if (isActiveArea(a.id)) renderSectors(); };
+    a.rules = a.rules || [];
+    a.rules.forEach((r, i) => {
       const row = document.createElement("div"); row.style.cssText = "display:flex;gap:6px;align-items:center;margin:3px 0";
       const p = document.createElement("input"); p.type = "text"; p.maxLength = 12; p.placeholder = "EDWW / EDDH"; p.value = r.p; p.style.cssText = "width:34%;flex:none;margin:0";
       const e = document.createElement("input"); e.type = "text"; e.maxLength = 60; e.placeholder = "_CTR _APP _TWR"; e.value = r.e.join(" "); e.style.cssText = "flex:1;min-width:0;margin:0";
@@ -1165,11 +1163,37 @@ function extractRunwaysFromAtis(textLinesOrString) {
       p.addEventListener("input", () => { r.p = p.value.toUpperCase().replace(/[^A-Z0-9_]/g, "").slice(0, 12); live(); });
       e.addEventListener("input", () => { r.e = uniq(e.value.split(/[\s,;]+/).map(normEnd).filter(x => x.length > 1 && x.length <= 8)).slice(0, 8); live(); });
       e.addEventListener("blur", () => { e.value = r.e.join(" "); });
-      rm.addEventListener("click", () => { f.rules.splice(i, 1); live(); renderSecRules(); });
+      rm.addEventListener("click", () => { a.rules.splice(i, 1); live(); renderSecRules(); });
       row.append(p, e, rm); box.appendChild(row);
     });
-    if (!f.rules.length){ const h = document.createElement("div"); h.className = "hint"; h.textContent = "No rules yet."; box.appendChild(h); }
+    if (!a.rules.length){ const h = document.createElement("div"); h.className = "hint"; h.textContent = "No rules yet."; box.appendChild(h); }
+    // copy target list
+    const sel = $("secCopySel"); sel.innerHTML = "";
+    const o0 = document.createElement("option"); o0.value = ""; o0.textContent = "Copy these rules to…"; sel.appendChild(o0);
+    const oa = document.createElement("option"); oa.value = "*FIR"; oa.textContent = "All other areas in this FIR"; sel.appendChild(oa);
+    for (const f of config.firs){
+      const og = document.createElement("optgroup"); og.label = f.name;
+      for (const t of firAreas(f.id)){ if (t.id === a.id) continue; const o = document.createElement("option"); o.value = t.id; o.textContent = t.name; og.appendChild(o); }
+      if (og.children.length) sel.appendChild(og);
+    }
   }
+  $("secCopy").addEventListener("click", () => {
+    const a = editArea(), v = $("secCopySel").value, note = $("secCopyNote");
+    if (!v){ note.textContent = "Choose where to copy to."; return; }
+    const targets = v === "*FIR" ? firAreas(a.fir).filter(t => t.id !== a.id) : config.areas.filter(t => t.id === v);
+    let n = 0;
+    for (const t of targets){
+      t.rules = t.rules || [];
+      let added = false;
+      for (const r of (a.rules || [])){
+        if (t.rules.length >= 30 || t.rules.some(x => x.p === r.p && x.e.join(" ") === r.e.join(" "))) continue;
+        t.rules.push({ p: r.p, e: [...r.e] }); added = true;
+      }
+      if (added){ n++; if (isActiveArea(t.id)) renderSectors(); }
+    }
+    saveConfig();
+    note.textContent = n ? `Copied to ${n} area${n > 1 ? "s" : ""}.` : "Nothing to copy (already there).";
+  });
 
   /* ---- Reserved Areas (vLARA reservations via /api/tra) ---- */
   const TRA_URL = "/api/tra";
@@ -1515,7 +1539,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
   function createArea(copyFrom){
     let n = config.areas.length + 1;
     let name = copyFrom ? `${copyFrom.name} COPY`.slice(0, 24) : `AREA ${n}`;
-    const a = { id: newId(), fir: copyFrom ? copyFrom.fir : (dlg.open ? editArea().fir : curFir().id), name, stations: copyFrom ? [...copyFrom.stations] : [], tactical: copyFrom ? copyFrom.tactical.map(x => ({ ...x })) : [], tra: copyFrom ? [...copyFrom.tra] : [] };
+    const a = { id: newId(), fir: copyFrom ? copyFrom.fir : (dlg.open ? editArea().fir : curFir().id), name, stations: copyFrom ? [...copyFrom.stations] : [], tactical: copyFrom ? copyFrom.tactical.map(x => ({ ...x })) : [], tra: copyFrom ? [...copyFrom.tra] : [], rules: copyFrom ? copyFrom.rules.map(r => ({ p: r.p, e: [...r.e] })) : [] };
     config.areas.push(a);
     config.activeFir = a.fir;
     config.active = a.id;
@@ -1796,14 +1820,14 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (f.id === curFir().id){ $("firBtn").textContent = `FIR: ${f.name}`; $("areaTitle").textContent = `${f.name} · ${activeArea().name}`; renderOnline(); }
   });
   $("secAdd").addEventListener("click", () => {
-    const f = editFir(); if (!f) return;
-    (f.rules = f.rules || []).push({ p: "", e: ["_CTR"] }); saveConfig(); renderSecRules();
+    const a = editArea(); if (!a) return;
+    (a.rules = a.rules || []).push({ p: "", e: ["_CTR"] }); saveConfig(); renderSecRules();
     const ins = $("secRules").querySelectorAll("input"); if (ins.length) ins[ins.length - 2].focus();
   });
   $("newFir").addEventListener("click", () => {
-    const f = { id: "FIR_" + Date.now().toString(36), name: "NEW", rules: [] };
+    const f = { id: "FIR_" + Date.now().toString(36), name: "NEW" };
     config.firs.push(f);
-    const a = { id: newId(), fir: f.id, name: "AREA 1", stations: [], tactical: [], tra: [] };
+    const a = { id: newId(), fir: f.id, name: "AREA 1", stations: [], tactical: [], tra: [], rules: [] };
     config.areas.push(a);
     config.activeFir = f.id; config.active = a.id;
     saveConfig(); applyArea();
