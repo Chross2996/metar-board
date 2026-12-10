@@ -1842,28 +1842,39 @@ function extractRunwaysFromAtis(textLinesOrString) {
   const wxMsg = (t) => { const m = $("wxMsg"); m.hidden = !t; m.textContent = t || ""; };
   const loadScript = (src) => new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("Could not load " + src)); document.head.appendChild(s); });
   function wxShow(i){
-    if (!wx.layers.length) return;
-    wx.layers.forEach((l, k) => l.setOpacity(k === i ? .7 : 0));
+    if (!wx.layers[i]) return;
+    wx.layers.forEach((l, k) => { if (l) l.setOpacity(k === i ? .7 : 0); });
     wx.idx = i;
     const t = new Date(wx.frames[i].time * 1000);
     $("wxTime").textContent = String(t.getUTCHours()).padStart(2, "0") + String(t.getUTCMinutes()).padStart(2, "0") + "Z";
   }
+  const wxLayer = (i) => {   // frames are only requested when they are needed (RainViewer throttles bursts of tile requests)
+    if (!wx.layers[i]){
+      wx.layers[i] = window.L.tileLayer(wx.host + wx.frames[i].path + "/256/{z}/{x}/{y}/2/1_0.png", { pane: "radar", opacity: 0, maxNativeZoom: 7, maxZoom: 12, attribution: 'Radar &copy; <a href="https://www.rainviewer.com" target="_blank">RainViewer</a>' }).addTo(wx.map);
+    }
+    return wx.layers[i];
+  };
   function wxPlay(on){
     wx.playing = on; $("wxPlay").textContent = on ? "PAUSE" : "PLAY";
     clearInterval(wx.timer);
-    if (on) wx.timer = setInterval(() => wxShow((wx.idx + 1) % wx.layers.length), 700);
+    if (!on) return;
+    const n = wx.frames.length, from = Math.max(0, n - 6);   // loop over the last 6 frames (about an hour)
+    wx.idx = Math.max(wx.idx, from);
+    wx.timer = setInterval(() => {
+      let nx = wx.idx + 1; if (nx >= n) nx = from;
+      wxLayer(nx); setTimeout(() => wxShow(nx), 600);   // give the new frame a moment to load before it is shown
+    }, 1500);
   }
   async function wxRadar(map){
-    const L = window.L;
     const r = await fetch("https://api.rainviewer.com/public/weather-maps.json");
     if (!r.ok) throw new Error("RainViewer answered " + r.status);
     const j = await r.json();
     const frames = ((j.radar && j.radar.past) || []).slice(-10);
     if (!frames.length) throw new Error("RainViewer returned no radar frames");
     map.createPane("radar"); map.getPane("radar").style.zIndex = 300; map.getPane("radar").style.pointerEvents = "none";
-    wx.frames = frames;
-    wx.layers = frames.map(f => L.tileLayer(j.host + f.path + "/256/{z}/{x}/{y}/2/1_0.png", { pane: "radar", opacity: 0, maxNativeZoom: 7, maxZoom: 12, attribution: 'Radar &copy; <a href="https://www.rainviewer.com" target="_blank">RainViewer</a>' }).addTo(map));
-    wxShow(frames.length - 1); wxPlay(true);
+    wx.frames = frames; wx.host = j.host; wx.layers = [];
+    wxLayer(frames.length - 1); wxShow(frames.length - 1);   // newest frame only; PLAY loads the others
+    wxPlay(false);
   }
   async function wxStart(){
     if (wx.started || wx.busy) return;
@@ -1873,10 +1884,10 @@ function extractRunwaysFromAtis(textLinesOrString) {
       if (!document.getElementById("wxLeafCss")){ const l = document.createElement("link"); l.id = "wxLeafCss"; l.rel = "stylesheet"; l.href = "https://unpkg.com/leaflet@1.4.0/dist/leaflet.css"; document.head.appendChild(l); }
       const L = window.L;
       const map = wx.map = L.map($("windy"), { center: [51, 10], zoom: 6, minZoom: 3, maxZoom: 12, zoomControl: true });
-      const at = '&copy; OpenStreetMap contributors &copy; CARTO';
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png", { subdomains: "abcd", maxZoom: 19, attribution: at }).addTo(map);
+      const ES = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
+      L.tileLayer(ES + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 16, maxZoom: 16, attribution: "Map: Esri, HERE, Garmin, &copy; OpenStreetMap contributors" }).addTo(map);
       map.createPane("lbl"); map.getPane("lbl").style.zIndex = 450; map.getPane("lbl").style.pointerEvents = "none";
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png", { pane: "lbl", subdomains: "abcd", maxZoom: 19, opacity: .8 }).addTo(map);
+      L.tileLayer(ES + "World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}", { pane: "lbl", maxNativeZoom: 16, maxZoom: 16, opacity: .8 }).addTo(map);
       wx.started = true; wxMsg("");
       fetch("/api/sectors").then(r => r.json()).then(j => {
         if (j && j.ok) L.polyline(j.lines, { color: "#cfd4d8", weight: 1, opacity: .85, interactive: false }).addTo(map);
