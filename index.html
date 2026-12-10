@@ -140,6 +140,9 @@
   .th:first-child{margin-top:0}
   .tl{font-family:var(--mono);font-size:13px;line-height:1.35;color:#0b1d2b;white-space:pre;padding:0 10px;min-height:1.35em}
   .tac-empty{padding:8px 10px;font-size:12px;color:#244a63}
+  #tacView .ent{padding:0 10px;margin:1px 0}
+  #tacView .ent b{color:inherit}
+  #tacView .none{padding:0 10px 2px;font-size:12px;color:#244a63}
   .bottom .notespb{display:flex;columns:auto;padding:6px 8px}
   textarea#notes{width:100%;min-height:96px;resize:none;flex:1;font-family:var(--mono);font-size:12px;background:transparent;border-color:transparent}
   textarea#notes:focus{border-color:#5f8fb0;box-shadow:none}
@@ -232,7 +235,7 @@
 
     <div class="side">
       <div class="panel">
-        <div class="ph">LOA Tactical Agreements</div>
+        <div class="ph">Active Sectors</div>
         <div class="pb" id="tacBody">
           <div id="tacView"></div>
         </div>
@@ -269,6 +272,11 @@
         <select id="firSel" style="width:100%"></select>
         <input type="text" id="firName" maxlength="12" style="width:100%;margin:6px 0" placeholder="FIR name, e.g. EDWW" autocomplete="off" spellcheck="false">
         <div class="row2" style="margin-top:0"><button class="btn sm" id="newFir">+ NEW FIR</button><button class="btn sm danger" id="delFir">DELETE FIR</button></div>
+        <div class="hint" style="margin:8px 0 2px">Sector file (.ese) for Active Sectors: GitHub link to the file (raw or normal file link), or load the file from your computer.</div>
+        <input type="text" id="firEse" maxlength="300" style="width:100%;margin:2px 0" placeholder="https://github.com/…/EDMM.ese" autocomplete="off" spellcheck="false">
+        <div class="row2" style="margin-top:0"><button class="btn sm" id="eseLoad">LOAD .ESE FILE…</button><button class="btn sm" id="eseClear">CLEAR</button></div>
+        <input type="file" id="eseFile" accept=".ese,.txt" hidden>
+        <div class="hint" id="eseInfo" style="margin:4px 0 0"></div>
       </div>
       <h4 style="margin-top:12px">Areas (tabs) in this FIR</h4>
       <div class="hint" id="shareNote" style="display:none;margin:0 0 6px">Shared: changes are saved for everyone who logs in, and show up on their boards within about a minute.</div>
@@ -384,7 +392,8 @@
       let id = String(f.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
       while (!id || fids.has(id)) id = "FIR_" + Math.random().toString(36).slice(2, 7);
       fids.add(id);
-      firs.push({ id, name: String(f.name || "").trim().toUpperCase().slice(0, 12) || id });
+      const pos = (Array.isArray(f.pos) ? f.pos : []).slice(0, 800).map(x => String(x).toUpperCase()).filter(x => /^[A-Z0-9_]{3,20}$/.test(x));
+      firs.push({ id, name: String(f.name || "").trim().toUpperCase().slice(0, 12) || id, ese: String(f.ese || "").trim().slice(0, 300), pos });
     }
     if (!firs.length){ firs.push({ id: "EDWW", name: "EDWW" }); fids.add("EDWW"); }
     const ids = new Set();
@@ -1103,27 +1112,73 @@ function extractRunwaysFromAtis(textLinesOrString) {
   // coming back to the tab: catch up at once if the data is older than 60 s
   document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
 
-  /* ---- tactical arrangements: header + data sections, defined per area in the area settings ---- */
+  /* ---- Active Sectors: who is online from the FIR's .ese file ([POSITIONS], only _CTR and _APP), sorted by FIR and airport ---- */
   const tacView = $("tacView");
-  function renderTactical(){
+  const sec = { byUrl: new Map() };          // url -> { pos, at, err, busy }
+  // _CTR / _APP callsigns from the [POSITIONS] section of an .ese file
+  function parseEse(text){
+    const out = new Set(); let inPos = false;
+    for (const line of String(text).split(/\r?\n/)){
+      const t = line.trim();
+      if (t.startsWith("[")){ inPos = t.toUpperCase().startsWith("[POSITIONS]"); continue; }
+      if (!inPos || !t || t[0] === ";") continue;
+      const cs = t.split(":")[0].trim().toUpperCase();
+      if (/^[A-Z0-9_]{3,20}$/.test(cs) && /_(CTR|APP)$/.test(cs)) out.add(cs);
+    }
+    return [...out];
+  }
+  async function loadSectors(force){
+    const f = curFir(); if (!f || !f.ese) return;
+    let e = sec.byUrl.get(f.ese);
+    if (!e){ e = { pos: null, at: 0, err: "", busy: false }; sec.byUrl.set(f.ese, e); }
+    if (e.busy || (!force && e.pos && Date.now() - e.at < 3600000)) return;
+    e.busy = true;
+    try{
+      const res = await fetch(`/api/ese?u=${encodeURIComponent(f.ese)}`);
+      const j = await res.json().catch(() => null);
+      if (res.ok && j && j.ok){ e.pos = j.pos; e.err = ""; e.at = Date.now(); }
+      else e.err = (j && j.error) || `HTTP ${res.status}`;
+    } catch { e.err = "Could not load the file."; }
+    finally { e.busy = false; renderSectors(); if (dlg.open) renderEseInfo(); }
+  }
+  const firPositions = (f) => f.ese ? (sec.byUrl.get(f.ese) || {}).pos || (f.pos && f.pos.length ? f.pos : null) : (f.pos && f.pos.length ? f.pos : null);
+  function renderSectors(){
     tacView.innerHTML = "";
-    const secs = activeArea().tactical.filter(x => x.h.trim() || x.t.trim());
-    if (!secs.length){
-      const e = document.createElement("div"); e.className = "tac-empty";
-      e.textContent = "Nothing defined. Add sections under ⚙ SETTINGS → LOA Tactical Agreements.";
-      tacView.appendChild(e);
-      return;
+    const f = curFir();
+    const msg = (t) => { const e = document.createElement("div"); e.className = "tac-empty"; e.textContent = t; tacView.appendChild(e); };
+    if (!f.ese && !(f.pos && f.pos.length)){ msg("No sector file for this FIR. Add the .ese under ⚙ SETTINGS → FIR."); return; }
+    const pos = firPositions(f);
+    if (!pos){ const e = f.ese ? sec.byUrl.get(f.ese) : null; msg(e && e.err ? e.err : "Loading sector file…"); return; }
+    if (!online.ok){ msg(online.fails ? "No data" : "Loading…"); return; }
+    const live = new Map(); for (const c of online.list) live.set(c.callsign, c);
+    const head = (t) => { const h = document.createElement("div"); h.className = "th"; h.textContent = t; tacView.appendChild(h); };
+    const line = (cs) => {
+      const c = live.get(cs), d = document.createElement("div"); d.className = "ent on";
+      const b = document.createElement("b"); b.textContent = cs;
+      d.append(b, document.createTextNode("  " + c.frequency)); d.title = `${cs} ${c.frequency}`; tacView.appendChild(d);
+    };
+    const none = (t) => { const d = document.createElement("div"); d.className = "none"; d.textContent = t; tacView.appendChild(d); };
+    const key = (a, b) => a.localeCompare(b);
+    // FIR: online _CTR positions of this FIR
+    head(f.name);
+    const ctr = pos.filter(p => p.startsWith(f.name + "_") && p.endsWith("_CTR") && live.has(p)).sort(key);
+    if (ctr.length) ctr.forEach(line); else none("None online.");
+    // airports of this FIR's areas: online _APP positions
+    const aps = uniq(firAreas(f.id).flatMap(a => a.stations)).sort(key);
+    for (const ap of aps){
+      const apps = pos.filter(p => p.startsWith(ap + "_") && p.endsWith("_APP") && live.has(p)).sort(key);
+      if (!apps.length) continue;
+      head(ap); apps.forEach(line);
     }
-    for (const x of secs){
-      if (x.h.trim()){
-        const h = document.createElement("div"); h.className = "th"; h.textContent = x.h.trim();
-        tacView.appendChild(h);
-      }
-      for (const line of x.t.split("\n")){
-        const d = document.createElement("div"); d.className = "tl"; d.textContent = line;
-        tacView.appendChild(d);
-      }
-    }
+  }
+  const renderTactical = renderSectors;      // older call sites
+  function renderEseInfo(){
+    const f = editFir(); if (!f) return;
+    const el = $("eseInfo"); if (!el) return;
+    const e = f.ese ? sec.byUrl.get(f.ese) : null;
+    if (f.ese){
+      el.textContent = e && e.pos ? `${e.pos.length} _CTR/_APP positions read from the link.` : e && e.err ? e.err : "Loading…";
+    } else el.textContent = f.pos && f.pos.length ? `${f.pos.length} _CTR/_APP positions from the loaded file.` : "No sector file set.";
   }
 
   /* ---- Reserved Areas (vLARA reservations via /api/tra) ---- */
@@ -1215,6 +1270,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
       }
     }
     if (!n) ct.appendChild(noneEl("None online."));
+    renderSectors();
   }
   async function refreshOnline(){
     if (online.busy) return;
@@ -1428,7 +1484,8 @@ function extractRunwaysFromAtis(textLinesOrString) {
     $("firBtn").textContent = `FIR: ${curFir().name}`;
     renderTabs();
     ensureRows();
-    renderTactical();
+    loadSectors();
+    renderSectors();
     renderBottom();
     renderOnline();
     renderNotams(); if (notam.key !== STATIONS.join(",") || Date.now() - notam.last > 600000) refreshNotam();
@@ -1481,6 +1538,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
   const dlg = $("settings");
   let editId = null;
   const editArea = () => config.areas.find(a => a.id === editId) || activeArea();
+  const editFir = () => config.firs.find(f => f.id === editArea().fir) || config.firs[0];
   const isActiveArea = (id) => id === activeArea().id;
 
   function openSettings(id){
@@ -1527,6 +1585,9 @@ function extractRunwaysFromAtis(textLinesOrString) {
     fl.value = a.fir;
     const fcur = config.firs.find(f => f.id === a.fir) || config.firs[0];
     if (document.activeElement !== $("firName")) $("firName").value = fcur.name;
+    if (document.activeElement !== $("firEse")) $("firEse").value = fcur.ese || "";
+    if (fcur.ese && !sec.byUrl.has(fcur.ese)) { sec.byUrl.set(fcur.ese, { pos: null, at: 0, err: "", busy: false }); fetchEseFor(fcur.ese); }
+    renderEseInfo();
     $("delFir").disabled = config.firs.length <= 1;
     config.areas.forEach((x, i) => {
       if (x.fir !== a.fir) return;
@@ -1747,8 +1808,41 @@ function extractRunwaysFromAtis(textLinesOrString) {
     const o = $("firSel").querySelector(`option[value="${f.id}"]`); if (o) o.textContent = f.name;
     if (f.id === curFir().id){ $("firBtn").textContent = `FIR: ${f.name}`; $("areaTitle").textContent = `${f.name} · ${activeArea().name}`; renderOnline(); }
   });
+  const fetchEseFor = (url) => loadSectorsUrl(url);
+  async function loadSectorsUrl(url){
+    let e = sec.byUrl.get(url); if (!e){ e = { pos: null, at: 0, err: "", busy: false }; sec.byUrl.set(url, e); }
+    if (e.busy) return; e.busy = true;
+    try{
+      const res = await fetch(`/api/ese?u=${encodeURIComponent(url)}`);
+      const j = await res.json().catch(() => null);
+      if (res.ok && j && j.ok){ e.pos = j.pos; e.err = ""; e.at = Date.now(); } else e.err = (j && j.error) || `HTTP ${res.status}`;
+    } catch { e.err = "Could not load the file."; }
+    finally { e.busy = false; renderSectors(); renderEseInfo(); }
+  }
+  $("firEse").addEventListener("input", (e) => {
+    const f = editFir(); if (!f) return;
+    f.ese = e.target.value.trim().slice(0, 300);
+    saveConfig();
+    if (f.ese) loadSectorsUrl(f.ese);
+    renderEseInfo(); if (f.id === curFir().id) renderSectors();
+  });
+  $("eseLoad").addEventListener("click", () => $("eseFile").click());
+  $("eseFile").addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0]; e.target.value = "";
+    if (!file) return;
+    const f = editFir(); if (!f) return;
+    const pos = parseEse(await file.text()).slice(0, 800);
+    if (!pos.length){ $("eseInfo").textContent = "No _CTR/_APP positions found in a [POSITIONS] section of that file."; return; }
+    f.pos = pos; f.ese = ""; $("firEse").value = "";
+    saveConfig(); renderEseInfo(); if (f.id === curFir().id) renderSectors();
+  });
+  $("eseClear").addEventListener("click", () => {
+    const f = editFir(); if (!f) return;
+    f.ese = ""; f.pos = []; $("firEse").value = "";
+    saveConfig(); renderEseInfo(); if (f.id === curFir().id) renderSectors();
+  });
   $("newFir").addEventListener("click", () => {
-    const f = { id: "FIR_" + Date.now().toString(36), name: "NEW" };
+    const f = { id: "FIR_" + Date.now().toString(36), name: "NEW", ese: "", pos: [] };
     config.firs.push(f);
     const a = { id: newId(), fir: f.id, name: "AREA 1", stations: [], tactical: [], tra: [] };
     config.areas.push(a);
