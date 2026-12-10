@@ -150,7 +150,12 @@
   dialog#wx{width:96vw;height:94vh;max-width:none;max-height:none;padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
   dialog#wx[open]{display:flex;flex-direction:column}
   dialog#wx::backdrop{background:rgba(0,30,60,.55)}
-  #wxFrame{flex:1;min-height:0;width:100%;border:0;background:#1c2a38}
+  #wxMap{position:relative;flex:1;min-height:0;background:#10161d}
+  #windy{position:absolute;inset:0}
+  #wxMap .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.9) saturate(.5)}   /* darker background map; the radar is drawn above it */
+  .wxkey{padding:10px;font-size:12px;background:#e4f1f8;border-bottom:2px solid var(--edge)}
+  .wxkey .addrow{margin-top:6px}.wxkey input{flex:1;font-family:var(--mono)}
+  .wxmsg{padding:8px 10px;font-size:12px;background:#fff3cd;border-top:2px solid var(--edge)}
   dialog#mlk{width:min(640px,94vw);padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
   dialog#mlk::backdrop{background:rgba(0,30,60,.55)}
   .mlkb{padding:10px}
@@ -260,8 +265,13 @@
 </div>
 
 <dialog id="wx">
-  <div class="dh"><span>WX MAP · WINDY RADAR</span><button class="btn sm" id="wxClose">✕</button></div>
-  <iframe id="wxFrame" title="Windy weather radar" allow="fullscreen" referrerpolicy="no-referrer-when-downgrade"></iframe>
+  <div class="dh"><span>WX MAP · RADAR + SECTORS</span><span><button class="btn sm" id="wxKey" title="Change the Windy API key">KEY</button> <button class="btn sm" id="wxClose">✕</button></span></div>
+  <div class="wxkey" id="wxKeyBox" hidden>
+    <div>The map uses the Windy Map Forecast API. Paste your free API key (windy.com → api.windy.com/keys → Map Forecast API). It is kept in this browser only.</div>
+    <div class="addrow"><input type="text" id="wxKeyIn" placeholder="Windy API key" autocomplete="off" spellcheck="false"><button class="btn" id="wxKeySave">SAVE</button></div>
+  </div>
+  <div id="wxMap"><div id="windy"></div></div>
+  <div class="wxmsg" id="wxMsg" hidden></div>
 </dialog>
 
 <dialog id="mlk">
@@ -1833,10 +1843,46 @@ function extractRunwaysFromAtis(textLinesOrString) {
   }
   mlkIn.addEventListener("input", () => { clearTimeout(mlkT); mlkT = setTimeout(mlkRun, 350); });
   mlkIn.addEventListener("keydown", (e) => { if (e.key === "Enter"){ clearTimeout(mlkT); mlkRun(); } });
-  /* ---- WX map: embedded Windy radar (loaded on first open) ---- */
-  const WINDY = "https://embed.windy.com/embed2.html?lat=51.0&lon=10.0&zoom=6&level=surface&overlay=radar&menu=&message=true&marker=&calendar=now&pressure=&type=map&location=coordinates&detail=&metricWind=kt&metricTemp=%C2%B0C&radarRange=-1";
-  $("wxBtn").addEventListener("click", () => { const f = $("wxFrame"); if (!f.getAttribute("src")) f.src = WINDY; $("wx").showModal(); });
+  /* ---- WX map: Windy radar + VATGlasses sector lines on a dark map (Windy Map Forecast API, needs the user's own free key) ---- */
+  const WXKEY_LS = "metarBoard.windyKey";
+  const wx = { started: false, busy: false };
+  const wxMsg = (t) => { const m = $("wxMsg"); m.hidden = !t; m.textContent = t || ""; };
+  const loadScript = (src) => new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("Could not load " + src)); document.head.appendChild(s); });
+  const wxKey = () => { try { return (localStorage.getItem(WXKEY_LS) || "").trim(); } catch { return ""; } };
+  async function wxStart(){
+    if (wx.started || wx.busy) return;
+    const key = wxKey();
+    $("wxKeyBox").hidden = !!key;
+    if (!key){ wxMsg(""); return; }
+    wx.busy = true; wxMsg("Loading map…");
+    try{
+      if (!window.L) await loadScript("https://unpkg.com/leaflet@1.4.0/dist/leaflet.js");
+      if (!window.windyInit) await loadScript("https://api.windy.com/assets/map-forecast/libBoot.js");
+      await new Promise((ok, bad) => {
+        const t = setTimeout(() => bad(new Error("The map did not start (wrong key, or the key is not allowed for this site).")), 20000);
+        window.windyInit({ key, lat: 51.0, lon: 10.0, zoom: 6 }, (api) => {
+          clearTimeout(t);
+          try { api.store.set("overlay", "radar"); } catch {}
+          const map = api.map;
+          fetch("/api/sectors").then(r => r.json()).then(j => {
+            if (j && j.ok) window.L.polyline(j.lines, { color: "#cfd4d8", weight: 1, opacity: .85, interactive: false }).addTo(map);
+          }).catch(() => {});
+          ok();
+        });
+      });
+      wx.started = true; wxMsg("");
+    } catch (e){ wxMsg(e.message || "Could not load the map."); }
+    finally { wx.busy = false; }
+  }
+  $("wxBtn").addEventListener("click", () => { $("wx").showModal(); wxStart(); });
   $("wxClose").addEventListener("click", () => $("wx").close());
+  $("wxKey").addEventListener("click", () => { $("wxKeyBox").hidden = !$("wxKeyBox").hidden; $("wxKeyIn").value = wxKey(); });
+  $("wxKeySave").addEventListener("click", () => {
+    const k = $("wxKeyIn").value.trim(); if (!k) return;
+    try { localStorage.setItem(WXKEY_LS, k); } catch {}
+    if (wx.started){ location.reload(); return; }                // the map was started with the old key
+    wxStart();
+  });
   $("mlkBtn").addEventListener("click", () => { mlk.showModal(); mlkIn.focus(); mlkIn.select(); });
   $("mlkClose").addEventListener("click", () => mlk.close());
 
