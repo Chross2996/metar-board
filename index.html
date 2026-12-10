@@ -152,6 +152,9 @@
   dialog#wx::backdrop{background:rgba(0,30,60,.55)}
   #wxMap{position:relative;flex:1;min-height:0;background:#10161d}
   #windy{position:absolute;inset:0}
+  #windy .wxapt{background:none!important;border:0!important;box-shadow:none!important;color:#ffd34d!important;font:700 10px var(--mono);padding:0 2px;text-shadow:0 0 3px #000,0 0 3px #000}
+  .wxapt:before{display:none!important}
+  #windy.zlow .wxapt{display:none}
   #wxMap{background:#0d1117}
   .wxmsg{padding:8px 10px;font-size:12px;background:#fff3cd;border-top:2px solid var(--edge)}
   dialog#mlk{width:min(640px,94vw);padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
@@ -1890,9 +1893,16 @@ function extractRunwaysFromAtis(textLinesOrString) {
       const map = wx.map = L.map($("windy"), { center: [51, 10], zoom: 6, minZoom: 3, maxZoom: 12, zoomControl: true });
       const ES = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
       L.tileLayer(ES + "World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 16, maxZoom: 16, attribution: "Map: Esri, HERE, Garmin, &copy; OpenStreetMap contributors" }).addTo(map);
+      const zc = () => $("windy").classList.toggle("zlow", map.getZoom() < 7);   // ICAO labels only when zoomed in; dots always
+      map.on("zoomend", zc); zc();
       wx.started = true; wxMsg("");
       fetch("/api/sectors").then(r => r.json()).then(j => {
-        if (j && j.ok) L.polyline(j.lines, { color: "#cfd4d8", weight: 1, opacity: .85, interactive: false }).addTo(map);
+        if (j && j.ok){
+          L.polyline(j.lines, { color: "#cfd4d8", weight: 1, opacity: .85, interactive: false }).addTo(map);
+          map.createPane("apt"); map.getPane("apt").style.zIndex = 460; map.getPane("apt").style.pointerEvents = "none";
+          (j.airports || []).forEach(a => L.circleMarker([a[1], a[2]], { pane: "apt", radius: 2.5, weight: 1, color: "#10161d", fillColor: "#ffd34d", fillOpacity: 1, interactive: false })
+            .bindTooltip(a[0], { pane: "apt", permanent: true, direction: "right", offset: [4, 0], className: "wxapt", opacity: 1 }).addTo(map));
+        }
         else wxMsg("Sector lines: " + ((j && j.error) || "not available"));
       }).catch(() => wxMsg("Sector lines could not be loaded."));
       wxRadar(map).catch(e => wxMsg("Radar: " + (e.message || "could not load")));

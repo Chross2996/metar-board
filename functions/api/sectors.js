@@ -25,17 +25,28 @@ export function toLines(data) {
   return lines;
 }
 
+export function toAirports(data) {
+  const out = [];
+  for (const [icao, a] of Object.entries(data.airports || {})) {
+    const c = a && a.coord;
+    if (!Array.isArray(c) || !isFinite(c[0]) || !isFinite(c[1])) continue;
+    out.push([icao, Math.round(c[0] * 1e4) / 1e4, Math.round(c[1] * 1e4) / 1e4, a.callsign || ""]);
+  }
+  return out;
+}
+
 export async function onRequestGet({ request }) {
   const cache = caches.default;
-  const key = new Request(new URL("/api/_sectors", request.url).toString());
+  const key = new Request(new URL("/api/_sectors2", request.url).toString());
   const hit = await cache.match(key);
   if (hit) return hit;
   try {
     const r = await fetch(SRC, { headers: { "User-Agent": "metar-board" }, cf: { cacheTtl: 3600 } });
     if (!r.ok) return J({ ok: false, error: `source answered ${r.status}` }, 502);
-    const lines = toLines(await r.json());
+    const data = await r.json();
+    const lines = toLines(data), airports = toAirports(data);
     if (!lines.length) return J({ ok: false, error: "no sectors found" }, 502);
-    const res = J({ ok: true, lines }, 200, { "Cache-Control": "public, max-age=86400" });
+    const res = J({ ok: true, lines, airports }, 200, { "Cache-Control": "public, max-age=86400" });
     await cache.put(key, res.clone());
     return res;
   } catch (e) {
