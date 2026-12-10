@@ -1850,16 +1850,44 @@ function extractRunwaysFromAtis(textLinesOrString) {
   const wxMsg = (t) => { const m = $("wxMsg"); m.hidden = !t; m.textContent = t || ""; };
   const loadScript = (src) => new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("Could not load " + src)); document.head.appendChild(s); });
   const wxKey = () => { try { return (localStorage.getItem(WXKEY_LS) || "").trim(); } catch { return ""; } };
+  function wxLayers(map){
+    const L = window.L;
+    try{   // CARTO Dark Matter base (just above Windy's own base map) and its labels above the radar
+      const at = '&copy; OpenStreetMap contributors &copy; CARTO';
+      map.createPane("cartoBase"); map.getPane("cartoBase").style.zIndex = 201; map.getPane("cartoBase").style.pointerEvents = "none";
+      map.createPane("cartoLbl"); map.getPane("cartoLbl").style.zIndex = 450; map.getPane("cartoLbl").style.pointerEvents = "none";
+      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png", { pane: "cartoBase", subdomains: "abcd", maxZoom: 19, attribution: at }).addTo(map);
+      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png", { pane: "cartoLbl", subdomains: "abcd", maxZoom: 19, opacity: .8 }).addTo(map);
+    } catch {}
+    fetch("/api/sectors").then(r => r.json()).then(j => {
+      if (j && j.ok) L.polyline(j.lines, { color: "#cfd4d8", weight: 1, opacity: .85, interactive: false }).addTo(map);
+      else wxMsg((($("wxMsg").textContent) + " Sector lines: " + ((j && j.error) || "not available")).trim());
+    }).catch(() => wxMsg((($("wxMsg").textContent) + " Sector lines could not be loaded.").trim()));
+  }
+  function wxFallback(why){   // Windy did not start: still show the dark map with the sector lines (no radar)
+    try{
+      if (!document.getElementById("wxLeafCss")){ const l = document.createElement("link"); l.id = "wxLeafCss"; l.rel = "stylesheet"; l.href = "https://unpkg.com/leaflet@1.4.0/dist/leaflet.css"; document.head.appendChild(l); }
+      const el = $("windy"); el.innerHTML = "";
+      const map = window.L.map(el, { center: [51, 10], zoom: 6 });
+      wxLayers(map);
+    } catch {}
+    wxMsg((why || "") + " (showing sector lines only, no radar)");
+  }
   async function wxStart(){
     if (wx.started || wx.busy) return;
     const key = wxKey();
     $("wxKeyBox").hidden = !!key;
-    if (!key){ wxMsg(""); return; }
-    wx.busy = true; wxMsg("Loading map…");
+    wx.busy = true;
+    if (!key){
+      try{ if (!window.L) await loadScript("https://unpkg.com/leaflet@1.4.0/dist/leaflet.js"); wxFallback("No Windy key saved - click KEY for the radar."); wx.started = true; } catch (e){ wxMsg(e.message); }
+      wx.busy = false; return;
+    }
+    wxMsg("Loading map…");
+    const ce = console.error, cw = console.warn;
     try{
       if (!window.L) await loadScript("https://unpkg.com/leaflet@1.4.0/dist/leaflet.js");
       if (!window.windyInit) await loadScript("https://api.windy.com/assets/map-forecast/libBoot.js");
-      const logs = [], ce = console.error, cw = console.warn;
+      const logs = [];
       console.error = (...a) => { logs.push(a.map(String).join(" ")); ce.apply(console, a); };
       console.warn = (...a) => { logs.push(a.map(String).join(" ")); cw.apply(console, a); };
       const diag = () => { const w = ($("windy").innerText || "").trim().slice(0, 160); return (w ? "Windy says: " + w + " " : "") + logs.slice(-3).join(" | ").slice(0, 300); };
@@ -1869,23 +1897,13 @@ function extractRunwaysFromAtis(textLinesOrString) {
         window.windyInit({ key, verbose: true, lat: 51.0, lon: 10.0, zoom: 6 }, (api) => {
           clearTimeout(t);
           try { api.store.set("overlay", "radar"); } catch {}
-          const map = api.map, L = window.L;
-          try{   // CARTO Dark Matter base (just above Windy's own base map) and its labels above the radar
-            const at = '&copy; OpenStreetMap contributors &copy; CARTO';
-            map.createPane("cartoBase"); map.getPane("cartoBase").style.zIndex = 201; map.getPane("cartoBase").style.pointerEvents = "none";
-            map.createPane("cartoLbl"); map.getPane("cartoLbl").style.zIndex = 450; map.getPane("cartoLbl").style.pointerEvents = "none";
-            L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png", { pane: "cartoBase", subdomains: "abcd", maxZoom: 19, attribution: at }).addTo(map);
-            L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png", { pane: "cartoLbl", subdomains: "abcd", maxZoom: 19, opacity: .8 }).addTo(map);
-          } catch {}
-          fetch("/api/sectors").then(r => r.json()).then(j => {
-            if (j && j.ok) window.L.polyline(j.lines, { color: "#cfd4d8", weight: 1, opacity: .85, interactive: false }).addTo(map);
-          }).catch(() => {});
+          wxLayers(api.map);
           ok();
         });
       });
       console.error = ce; console.warn = cw;
       wx.started = true; wxMsg("");
-    } catch (e){ wxMsg(e.message || "Could not load the map."); }
+    } catch (e){ console.error = ce; console.warn = cw; wxFallback(e.message || "Could not load the map."); }
     finally { wx.busy = false; }
   }
   $("wxBtn").addEventListener("click", () => { $("wx").showModal(); wxStart(); });
@@ -1894,8 +1912,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
   $("wxKeySave").addEventListener("click", () => {
     const k = $("wxKeyIn").value.trim(); if (!k) return;
     try { localStorage.setItem(WXKEY_LS, k); } catch {}
-    if (wx.started){ location.reload(); return; }                // the map was started with the old key
-    wxStart();
+    location.reload();
   });
   $("mlkBtn").addEventListener("click", () => { mlk.showModal(); mlkIn.focus(); mlkIn.select(); });
   $("mlkClose").addEventListener("click", () => mlk.close());
