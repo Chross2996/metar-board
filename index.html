@@ -147,6 +147,10 @@
 
 
   /* LoA / LoP viewer */
+  dialog#wx{width:96vw;height:94vh;max-width:none;max-height:none;padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
+  dialog#wx[open]{display:flex;flex-direction:column}
+  dialog#wx::backdrop{background:rgba(0,30,60,.55)}
+  #wxFrame{flex:1;min-height:0;width:100%;border:0;background:#1c2a38}
   dialog#mlk{width:min(640px,94vw);padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
   dialog#mlk::backdrop{background:rgba(0,30,60,.55)}
   .mlkb{padding:10px}
@@ -220,6 +224,7 @@
     <a class="btn" id="chartsBtn" href="charts.html">CHARTS</a>
     <button class="btn" id="loaBtn">LOA</button>
     <button class="btn" id="mlkBtn">METAR LOOKUP</button>
+    <button class="btn" id="wxBtn">WX MAP</button>
     <a class="btn" id="flowBtn" href="https://cdm.vatsimspain.es/atm/index.php" target="_blank" rel="noopener">FLOW</a>
     <a class="btn" id="kbBtn" href="https://knowledgebase.vatsim-germany.org/" target="_blank" rel="noopener" title="Knowledge base">KB</a>
     <button class="btn" id="refreshBtn">REFRESH</button>
@@ -253,6 +258,11 @@
 
   <div class="foot"></div>
 </div>
+
+<dialog id="wx">
+  <div class="dh"><span>WX MAP · WINDY RADAR</span><button class="btn sm" id="wxClose">✕</button></div>
+  <iframe id="wxFrame" title="Windy weather radar" allow="fullscreen" referrerpolicy="no-referrer-when-downgrade"></iframe>
+</dialog>
 
 <dialog id="mlk">
   <div class="dh"><span>METAR LOOKUP</span><button class="btn sm" id="mlkClose">✕</button></div>
@@ -1823,6 +1833,10 @@ function extractRunwaysFromAtis(textLinesOrString) {
   }
   mlkIn.addEventListener("input", () => { clearTimeout(mlkT); mlkT = setTimeout(mlkRun, 350); });
   mlkIn.addEventListener("keydown", (e) => { if (e.key === "Enter"){ clearTimeout(mlkT); mlkRun(); } });
+  /* ---- WX map: embedded Windy radar (loaded on first open) ---- */
+  const WINDY = "https://embed.windy.com/embed2.html?lat=51.0&lon=10.0&zoom=6&level=surface&overlay=radar&menu=&message=true&marker=&calendar=now&pressure=&type=map&location=coordinates&detail=&metricWind=kt&metricTemp=%C2%B0C&radarRange=-1";
+  $("wxBtn").addEventListener("click", () => { const f = $("wxFrame"); if (!f.getAttribute("src")) f.src = WINDY; $("wx").showModal(); });
+  $("wxClose").addEventListener("click", () => $("wx").close());
   $("mlkBtn").addEventListener("click", () => { mlk.showModal(); mlkIn.focus(); mlkIn.select(); });
   $("mlkClose").addEventListener("click", () => mlk.close());
 
