@@ -67,6 +67,7 @@
       <input id="q" type="search" placeholder="filter: RWY 25, TACAN, RNP…">
     </div>
   </div>
+  <div id="ext"></div>
   <div id="list"></div>
   <div class="foot">
     <div>Charts: <span id="totalCnt"></span></div>
@@ -128,6 +129,12 @@
     return null;
   }
 
+  // Online charts that are embedded from other sites (shown above the document charts)
+  const EXTERNAL = [
+    { title: "DFS AIP — BasicIFR P007FF", url: "https://aip.dfs.de/BasicIFR/pages/P007FF.html" },
+  ];
+  let ext = false;   // true while an external page is shown in the viewer
+
   let visible = [];   // flat list of charts currently shown (viewer navigation)
   let cur = -1;
 
@@ -180,14 +187,46 @@
       sec.appendChild(grid);
       listEl.appendChild(sec);
     }
+    renderExt(term);
     document.getElementById("totalCnt").textContent = total;
     if (!listEl.children.length) listEl.innerHTML = '<div class="nonemsg">No matching charts.</div>';
   }
 
+  function renderExt(term){
+    const el = document.getElementById("ext");
+    el.innerHTML = "";
+    const items = EXTERNAL.filter(e => !term || e.title.toLowerCase().includes(term));
+    if (!items.length) return;
+    const sec = document.createElement("div");
+    sec.className = "ap";
+    sec.innerHTML = '<div class="aphead"><span class="icao">ONLINE</span><span class="apname">EXTERNAL CHARTS</span></div>';
+    const grid = document.createElement("div");
+    grid.className = "grid";
+    for (const e of items){
+      const b = document.createElement("button");
+      b.className = "chart";
+      b.innerHTML = '<span class="n">WWW</span><span class="t"></span>';
+      b.querySelector(".t").textContent = e.title;
+      b.addEventListener("click", () => openExternal(e));
+      grid.appendChild(b);
+    }
+    sec.appendChild(grid);
+    el.appendChild(sec);
+  }
+
   const viewer = document.getElementById("viewer");
   const frame = document.getElementById("frame");
+  function setNav(on){ document.getElementById("vPrev").style.display = document.getElementById("vNext").style.display = on ? "" : "none"; }
+  function openExternal(e){
+    ext = true; cur = -1; setNav(false);
+    document.getElementById("vTitle").textContent = e.title;
+    document.getElementById("vOpen").href = e.url;
+    frame.src = e.url;
+    viewer.classList.add("open");
+  }
   function openViewer(i){
     if (i < 0 || i >= visible.length) return;
+    ext = false; setNav(true);
     cur = i;
     const c = visible[i];
     const url = BASE + encodeURI(c.file);
@@ -196,7 +235,7 @@
     frame.src = url + "#view=FitH";
     viewer.classList.add("open");
   }
-  function closeViewer(){ viewer.classList.remove("open"); frame.src = "about:blank"; cur = -1; }
+  function closeViewer(){ viewer.classList.remove("open"); frame.src = "about:blank"; cur = -1; ext = false; setNav(true); }
 
   document.getElementById("vClose").addEventListener("click", closeViewer);
   document.getElementById("vPrev").addEventListener("click", () => openViewer(cur - 1));
@@ -204,6 +243,7 @@
   document.addEventListener("keydown", e => {
     if (!viewer.classList.contains("open")) return;
     if (e.key === "Escape") closeViewer();
+    else if (ext) return;
     else if (e.key === "ArrowLeft") openViewer(cur - 1);
     else if (e.key === "ArrowRight") openViewer(cur + 1);
   });
