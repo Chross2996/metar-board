@@ -60,7 +60,7 @@ export async function onRequestPut({ request, env }) {
     if (body.type === "cfg") {
       const areas = body.areas;
       if (!Array.isArray(areas) || !areas.length || areas.length > 40 || !areas.every((a) => a && typeof a === "object" && ID.test(String(a.id || "")))) return J({ ok: false, error: "bad areas" }, 400);
-      const firs = Array.isArray(body.firs) ? body.firs.slice(0, 20).filter((f) => f && ID.test(String(f.id || ""))).map((f) => ({ id: String(f.id), name: String(f.name || "").slice(0, 12), ese: String(f.ese || "").slice(0, 300), pos: (Array.isArray(f.pos) ? f.pos : []).slice(0, 800).map((p) => String(p).toUpperCase()).filter((p) => /^[A-Z0-9_]{3,20}$/.test(p)) })) : [];
+      const firs = Array.isArray(body.firs) ? body.firs.slice(0, 20).filter((f) => f && ID.test(String(f.id || ""))).map((f) => ({ id: String(f.id), name: String(f.name || "").slice(0, 12), rules: (Array.isArray(f.rules) ? f.rules : []).slice(0, 30).map((r) => ({ p: String(r && r.p || "").toUpperCase().replace(/[^A-Z0-9_]/g, "").slice(0, 12), e: (Array.isArray(r && r.e) ? r.e : []).slice(0, 8).map((x) => String(x).toUpperCase().replace(/[^A-Z0-9_]/g, "").slice(0, 8)).filter(Boolean) })).filter((r) => r.p) })) : [];
       const v = JSON.stringify({ areas, firs });
       if (v.length > MAX_CFG) return J({ ok: false, error: "too large" }, 413);
       const rev = Number(body.rev) || 0;
