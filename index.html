@@ -292,7 +292,7 @@
         </div>
         <div class="msg" id="stMsg"></div>
         <div style="font-size:11px;font-weight:700;margin:10px 0 2px">ACTIVE SECTORS (who to look for online)</div>
-        <div class="hint" style="margin:0 0 4px">Station beginning (e.g. EDWW or EDDH) and endings (e.g. _CTR _APP _TWR). Shown in the Active Sectors panel of this area.</div>
+        <div class="hint" style="margin:0 0 4px">Per section: the header you want shown, and the station beginnings (e.g. EDWW EDDH). Only _CTR and _APP stations are looked for.</div>
         <div id="secRules"></div>
         <div class="row2" style="margin-top:4px"><button class="btn sm" id="secAdd">+ ADD</button></div>
         <div style="display:flex;gap:6px;margin-top:6px"><select id="secCopySel" style="flex:1;min-width:0"></select><button class="btn sm" id="secCopy">COPY</button></div>
@@ -355,15 +355,16 @@
   const TRA_RE = /^[A-Z0-9_*.\-]{1,30}$/;
   const parseTraNames = (text) => uniq(String(text || "").toUpperCase().split(/[\s,;]+/).filter(t => TRA_RE.test(t)));
 
-  // Active Sectors rules: [{p: "EDWW", e: ["_CTR","_APP"]}]  (callsign beginning, callsign endings; no endings = any)
-  const normEnd = (x) => { x = String(x).toUpperCase().replace(/[^A-Z0-9_]/g, ""); return x && x[0] !== "_" ? "_" + x : x; };
+  // Active Sectors sections: [{h: "header as typed", p: ["EDWW","EDDH"]}]. Callsigns that start with one of p and end in _CTR or _APP are listed under h.
+  // (older format {p:"EDWW", e:[...]} is converted: the beginning becomes both header and beginning)
+  const begList = (v) => uniq((Array.isArray(v) ? v : String(v || "").split(/[\s,;]+/)).map(x => String(x).toUpperCase().replace(/[^A-Z0-9_]/g, "").slice(0, 12)).filter(Boolean)).slice(0, 40);
   function sanitizeRules(arr){
     const out = [];
     for (const r of arr.slice(0, 30)){
       if (!r || typeof r !== "object") continue;
-      const p = String(r.p || "").toUpperCase().replace(/[^A-Z0-9_]/g, "").slice(0, 12);
-      const e = uniq((Array.isArray(r.e) ? r.e : []).map(normEnd).filter(x => x.length > 1 && x.length <= 8)).slice(0, 8);
-      if (p) out.push({ p, e });
+      const p = begList(r.p);
+      const h = typeof r.h === "string" ? r.h.slice(0, 40) : (p[0] || "");
+      if (p.length || h) out.push({ h, p });
     }
     return out;
   }
@@ -393,7 +394,7 @@
       const tra = parseTraNames((Array.isArray(a.tra) ? a.tra : []).join(" ")).slice(0, 40);
       const afir = fids.has(a.fir) ? a.fir : firs[0].id;
       const fo = firs.find(x => x.id === afir);
-      const rules = Array.isArray(a.rules) ? sanitizeRules(a.rules) : (fo && fo.oldRules ? fo.oldRules.map(r => ({ p: r.p, e: [...r.e] })) : [{ p: fo ? fo.name : afir, e: ["_CTR"] }]);   // rules used to be per FIR
+      const rules = Array.isArray(a.rules) ? sanitizeRules(a.rules) : (fo && fo.oldRules ? fo.oldRules.map(r => ({ h: r.h, p: [...r.p] })) : [{ h: fo ? fo.name : afir, p: [fo ? fo.name : afir] }]);   // rules used to be per FIR
       areas.push({ id, fir: afir, name, stations, tra, rules });
     }
     if (!areas.length) return null;
@@ -1105,11 +1106,12 @@ function extractRunwaysFromAtis(textLinesOrString) {
     tacView.innerHTML = "";
     const rules = activeArea().rules || [];
     const msg = (t) => { const e = document.createElement("div"); e.className = "tac-empty"; e.textContent = t; tacView.appendChild(e); };
-    if (!rules.length){ msg("Nothing to look for. Add rules under ⚙ SETTINGS → Selected area → Active Sectors."); return; }
+    if (!rules.length){ msg("Nothing to look for. Add sections under ⚙ SETTINGS → Selected area → Active Sectors."); return; }
     if (!online.ok){ msg(online.fails ? "No data" : "Loading…"); return; }
+    const cand = online.list.filter(c => /_(CTR|APP)$/.test(c.callsign));          // only CTR and APP stations are ever looked for
     for (const r of rules){
-      const h = document.createElement("div"); h.className = "th"; h.textContent = (r.p + (r.e.length ? "  " + r.e.join(" ") : "")).replace(/_+/g, " ").replace(/ {3,}/g, "  "); tacView.appendChild(h);
-      const hits = online.list.filter(c => c.callsign.startsWith(r.p) && (!r.e.length || r.e.some(x => c.callsign.endsWith(x)))).sort((a, b) => a.callsign.localeCompare(b.callsign));
+      if (r.h){ const h = document.createElement("div"); h.className = "th"; h.textContent = r.h; tacView.appendChild(h); }
+      const hits = cand.filter(c => r.p.some(b => c.callsign.startsWith(b))).sort((a, b) => a.callsign.localeCompare(b.callsign));
       if (!hits.length){ const d = document.createElement("div"); d.className = "none"; d.textContent = "None online."; tacView.appendChild(d); continue; }
       for (const c of hits){
         const d = document.createElement("div"); d.className = "ent on";
@@ -1126,19 +1128,19 @@ function extractRunwaysFromAtis(textLinesOrString) {
     a.rules = a.rules || [];
     a.rules.forEach((r, i) => {
       const row = document.createElement("div"); row.style.cssText = "display:flex;gap:6px;align-items:center;margin:3px 0";
-      const p = document.createElement("input"); p.type = "text"; p.maxLength = 12; p.placeholder = "EDWW / EDDH"; p.value = r.p; p.style.cssText = "width:34%;flex:none;margin:0";
-      const e = document.createElement("input"); e.type = "text"; e.maxLength = 60; e.placeholder = "_CTR _APP _TWR"; e.value = r.e.join(" "); e.style.cssText = "flex:1;min-width:0;margin:0";
+      const hd = document.createElement("input"); hd.type = "text"; hd.maxLength = 40; hd.placeholder = "Header, e.g. Bremen Radar"; hd.value = r.h; hd.style.cssText = "width:36%;flex:none;margin:0";
+      const bg = document.createElement("input"); bg.type = "text"; bg.maxLength = 120; bg.placeholder = "Beginnings: EDWW EDDH"; bg.value = r.p.join(" "); bg.style.cssText = "flex:1;min-width:0;margin:0";
       const rm = document.createElement("button"); rm.className = "btn sm danger"; rm.textContent = "✕";
-      p.addEventListener("input", () => { r.p = p.value.toUpperCase().replace(/[^A-Z0-9_]/g, "").slice(0, 12); live(); });
-      e.addEventListener("input", () => { r.e = uniq(e.value.split(/[\s,;]+/).map(normEnd).filter(x => x.length > 1 && x.length <= 8)).slice(0, 8); live(); });
-      e.addEventListener("blur", () => { e.value = r.e.join(" "); });
+      hd.addEventListener("input", () => { r.h = hd.value.slice(0, 40); live(); });
+      bg.addEventListener("input", () => { r.p = begList(bg.value); live(); });
+      bg.addEventListener("blur", () => { bg.value = r.p.join(" "); });
       rm.addEventListener("click", () => { a.rules.splice(i, 1); live(); renderSecRules(); });
-      row.append(p, e, rm); box.appendChild(row);
+      row.append(hd, bg, rm); box.appendChild(row);
     });
-    if (!a.rules.length){ const h = document.createElement("div"); h.className = "hint"; h.textContent = "No rules yet."; box.appendChild(h); }
+    if (!a.rules.length){ const h = document.createElement("div"); h.className = "hint"; h.textContent = "No sections yet."; box.appendChild(h); }
     // copy target list
     const sel = $("secCopySel"); sel.innerHTML = "";
-    const o0 = document.createElement("option"); o0.value = ""; o0.textContent = "Copy these rules to…"; sel.appendChild(o0);
+    const o0 = document.createElement("option"); o0.value = ""; o0.textContent = "Copy these sections to…"; sel.appendChild(o0);
     const oa = document.createElement("option"); oa.value = "*FIR"; oa.textContent = "All other areas in this FIR"; sel.appendChild(oa);
     for (const f of config.firs){
       const og = document.createElement("optgroup"); og.label = f.name;
@@ -1155,8 +1157,8 @@ function extractRunwaysFromAtis(textLinesOrString) {
       t.rules = t.rules || [];
       let added = false;
       for (const r of (a.rules || [])){
-        if (t.rules.length >= 30 || t.rules.some(x => x.p === r.p && x.e.join(" ") === r.e.join(" "))) continue;
-        t.rules.push({ p: r.p, e: [...r.e] }); added = true;
+        if (t.rules.length >= 30 || t.rules.some(x => x.h === r.h && x.p.join(" ") === r.p.join(" "))) continue;
+        t.rules.push({ h: r.h, p: [...r.p] }); added = true;
       }
       if (added){ n++; if (isActiveArea(t.id)) renderSectors(); }
     }
@@ -1508,7 +1510,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
   function createArea(copyFrom){
     let n = config.areas.length + 1;
     let name = copyFrom ? `${copyFrom.name} COPY`.slice(0, 24) : `AREA ${n}`;
-    const a = { id: newId(), fir: copyFrom ? copyFrom.fir : (dlg.open ? editArea().fir : curFir().id), name, stations: copyFrom ? [...copyFrom.stations] : [], tra: copyFrom ? [...copyFrom.tra] : [], rules: copyFrom ? copyFrom.rules.map(r => ({ p: r.p, e: [...r.e] })) : [] };
+    const a = { id: newId(), fir: copyFrom ? copyFrom.fir : (dlg.open ? editArea().fir : curFir().id), name, stations: copyFrom ? [...copyFrom.stations] : [], tra: copyFrom ? [...copyFrom.tra] : [], rules: copyFrom ? copyFrom.rules.map(r => ({ h: r.h, p: [...r.p] })) : [] };
     config.areas.push(a);
     config.activeFir = a.fir;
     config.active = a.id;
@@ -1727,7 +1729,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
   });
   $("secAdd").addEventListener("click", () => {
     const a = editArea(); if (!a) return;
-    (a.rules = a.rules || []).push({ p: "", e: ["_CTR"] }); saveConfig(); renderSecRules();
+    (a.rules = a.rules || []).push({ h: "", p: [] }); saveConfig(); renderSecRules();
     const ins = $("secRules").querySelectorAll("input"); if (ins.length) ins[ins.length - 2].focus();
   });
   $("newFir").addEventListener("click", () => {
