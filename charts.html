@@ -76,7 +76,6 @@
       <input id="q" type="search" placeholder="filter: RWY 25, TACAN, RNP…">
     </div>
   </div>
-  <div id="ext"></div>
   <div id="list"></div>
   <div class="foot">
     <div>Charts: <span id="totalCnt"></span></div>
@@ -153,10 +152,6 @@
     return null;
   }
 
-  // Online charts that are embedded from other sites (shown above the document charts)
-  const EXTERNAL = [
-    { title: "DFS AIP — BasicIFR P007FF", url: "https://aip.dfs.de/BasicIFR/pages/P007FF.html" },
-  ];
   let ext = false;   // true while an external page is shown in the viewer
 
   let visible = [];   // flat list of charts currently shown (viewer navigation)
@@ -211,31 +206,8 @@
       sec.appendChild(grid);
       listEl.appendChild(sec);
     }
-    renderExt(term);
     document.getElementById("totalCnt").textContent = total;
     if (!listEl.children.length) listEl.innerHTML = '<div class="nonemsg">No matching charts.</div>';
-  }
-
-  function renderExt(term){
-    const el = document.getElementById("ext");
-    el.innerHTML = "";
-    const items = EXTERNAL.filter(e => !term || e.title.toLowerCase().includes(term));
-    if (!items.length) return;
-    const sec = document.createElement("div");
-    sec.className = "ap";
-    sec.innerHTML = '<div class="aphead"><span class="icao">ONLINE</span><span class="apname">EXTERNAL CHARTS</span></div>';
-    const grid = document.createElement("div");
-    grid.className = "grid";
-    for (const e of items){
-      const b = document.createElement("button");
-      b.className = "chart";
-      b.innerHTML = '<span class="n">WWW</span><span class="t"></span>';
-      b.querySelector(".t").textContent = e.title;
-      b.addEventListener("click", () => openExternal(e));
-      grid.appendChild(b);
-    }
-    sec.appendChild(grid);
-    el.appendChild(sec);
   }
 
   const viewer = document.getElementById("viewer");
@@ -265,15 +237,6 @@
   window.addEventListener("resize", applyView);
 
   function loadExt(url){ if (extUrl !== url){ extUrl = url; frameExt.src = url; } }
-  function openExternal(e){
-    ext = true; cur = -1; setNav(false);
-    document.getElementById("vTitle").textContent = e.title;
-    document.getElementById("vOpen").href = e.url;
-    viewer.classList.add("ext", "open");
-    loadExt(e.url);
-    frame.src = "about:blank";
-    applyView();
-  }
   function openViewer(i){
     if (i < 0 || i >= visible.length) return;
     cur = i;
@@ -312,8 +275,6 @@
   setSelect.addEventListener("change", () => { localStorage.setItem("chartsSet", setSelect.value); render(); });
   q.addEventListener("input", render);
   render();
-  // background-load the online chart shortly after the page is ready (makes opening it instant)
-  setTimeout(() => { if (EXTERNAL[0]) loadExt(EXTERNAL[0].url); }, 800);
 </script>
 </body>
 </html>
