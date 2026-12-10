@@ -1858,9 +1858,14 @@ function extractRunwaysFromAtis(textLinesOrString) {
     try{
       if (!window.L) await loadScript("https://unpkg.com/leaflet@1.4.0/dist/leaflet.js");
       if (!window.windyInit) await loadScript("https://api.windy.com/assets/map-forecast/libBoot.js");
+      const logs = [], ce = console.error, cw = console.warn;
+      console.error = (...a) => { logs.push(a.map(String).join(" ")); ce.apply(console, a); };
+      console.warn = (...a) => { logs.push(a.map(String).join(" ")); cw.apply(console, a); };
+      const diag = () => { const w = ($("windy").innerText || "").trim().slice(0, 160); return (w ? "Windy says: " + w + " " : "") + logs.slice(-3).join(" | ").slice(0, 300); };
+      window.addEventListener("error", (ev) => logs.push(ev.message || "error"));
       await new Promise((ok, bad) => {
-        const t = setTimeout(() => bad(new Error("The map did not start (wrong key, or the key is not allowed for this site).")), 20000);
-        window.windyInit({ key, lat: 51.0, lon: 10.0, zoom: 6 }, (api) => {
+        const t = setTimeout(() => bad(new Error("The map did not start. " + (diag() || "No error reported — the key may not be a Map Forecast API key, or the domain is not allowed for it."))), 12000);
+        window.windyInit({ key, verbose: true, lat: 51.0, lon: 10.0, zoom: 6 }, (api) => {
           clearTimeout(t);
           try { api.store.set("overlay", "radar"); } catch {}
           const map = api.map, L = window.L;
@@ -1877,6 +1882,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
           ok();
         });
       });
+      console.error = ce; console.warn = cw;
       wx.started = true; wxMsg("");
     } catch (e){ wxMsg(e.message || "Could not load the map."); }
     finally { wx.busy = false; }
