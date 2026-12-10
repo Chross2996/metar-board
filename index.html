@@ -144,8 +144,6 @@
   textarea#notes:focus{border-color:#5f8fb0;box-shadow:none}
   .hint{font-size:11px;color:#244a63;margin-top:6px}
 
-  .foot{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:6px 10px;background:var(--bar-dark);color:#e8f6ff;font-family:var(--mono);font-size:11px;border-top:2px solid var(--edge)}
-  .foot span{color:#fff}
 
   /* LoA / LoP viewer */
   dialog#loa{width:96vw;height:94vh;max-width:none;max-height:none;padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
@@ -218,7 +216,6 @@
     <button class="btn" id="refreshBtn">REFRESH</button>
     <span class="sp"></span>
     <span class="pill" id="statusPill">STATUS: <b id="statusText" class="ok">IDLE</b></span>
-    <span class="pill">UTC: <span id="utcClock">--:--:--</span></span>
     <span style="position:relative"><button class="btn" id="firBtn" title="Switch FIR">FIR</button><div id="firMenu" hidden></div></span>
     <button class="btn" id="areasBtn" title="Settings: FIRs, areas and airports">⚙ SETTINGS</button>
   </div>
@@ -245,10 +242,6 @@
     </div>
   </div>
 
-  <div class="foot">
-    <div>Source: VATSIM METAR + ATIS API · updates every <span>60 s</span></div>
-    <div>Tip: hard refresh with <span>Ctrl+F5</span> after updating</div>
-  </div>
 </div>
 
 <dialog id="loa">
@@ -468,12 +461,6 @@
   }
 
   function pad2(n){ return String(n).padStart(2,"0"); }
-  function setUtcClock(){
-    const d = new Date();
-    $("utcClock").textContent = `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
-  }
-  setInterval(setUtcClock, 500);
-  setUtcClock();
 
 function extractRunwaysFromAtis(textLinesOrString) {
   const lines = Array.isArray(textLinesOrString)
