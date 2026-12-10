@@ -229,11 +229,10 @@
   <div class="toolbar">
     <a class="btn" id="chartsBtn" href="charts.html">CHARTS</a>
     <button class="btn" id="loaBtn">LOA</button>
-    <button class="btn" id="mlkBtn">METAR LOOKUP</button>
+    <button class="btn" id="mlkBtn">METAR QL</button>
     <button class="btn" id="wxBtn">WX MAP</button>
     <a class="btn" id="flowBtn" href="https://cdm.vatsimspain.es/atm/index.php" target="_blank" rel="noopener">FLOW</a>
     <a class="btn" id="kbBtn" href="https://knowledgebase.vatsim-germany.org/" target="_blank" rel="noopener" title="Knowledge base">KB</a>
-    <button class="btn" id="refreshBtn">REFRESH</button>
     <span class="sp"></span>
     <span class="pill" id="statusPill">STATUS: <b id="statusText" class="ok">IDLE</b></span>
     <span style="position:relative"><button class="btn" id="firBtn" title="Switch FIR">FIR</button><div id="firMenu" hidden></div></span>
@@ -272,7 +271,7 @@
 </dialog>
 
 <dialog id="mlk">
-  <div class="dh"><span>METAR LOOKUP</span><button class="btn sm" id="mlkClose">✕</button></div>
+  <div class="dh"><span>METAR QL</span><button class="btn sm" id="mlkClose">✕</button></div>
   <div class="mlkb">
     <input type="text" id="mlkIn" maxlength="40" placeholder="Airport ICAO, e.g. EDDH (several: EDDH EDDM)" autocomplete="off" spellcheck="false">
     <div id="mlkOut"></div>
@@ -464,7 +463,6 @@
   const $ = (id) => document.getElementById(id);
   const listEl = $("list");
   const tabsEl = $("tabs");
-  const refreshBtn = $("refreshBtn");
   const statusText = $("statusText");
   const errorBox = $("errorBox");
 
@@ -806,7 +804,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
 
     polling = true;
     setStatus("FETCH");
-    refreshBtn.disabled = true;
     let err = null;
     try{
       for (let i = 0; i < due.length; i += CHUNK){
@@ -842,7 +839,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
       else { setStatus("OK"); clearError(); }
     } finally {
       polling = false;
-      refreshBtn.disabled = false;
       if (pollAgain){ pollAgain = false; pollMetars(false); }
     }
   }
@@ -1938,14 +1934,6 @@ function extractRunwaysFromAtis(textLinesOrString) {
   $("loaClose").addEventListener("click", () => loaDlg.close());
 
   /* ---- controls ---- */
-  // manual REFRESH re-checks the shown airports now, but at most once every 15 s
-  let lastManual = 0;
-  refreshBtn.addEventListener("click", () => {
-    if (Date.now() - lastManual < 15000) return;
-    lastManual = Date.now();
-    refreshAll(true);
-  });
-
   applyArea();
   refreshOnline();
   syncPull();
