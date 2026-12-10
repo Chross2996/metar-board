@@ -152,7 +152,7 @@
   dialog#wx::backdrop{background:rgba(0,30,60,.55)}
   #wxMap{position:relative;flex:1;min-height:0;background:#10161d}
   #windy{position:absolute;inset:0}
-  #wxMap .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.9) saturate(.5)}   /* darker background map; the radar is drawn above it */
+  #wxMap{background:#0d1117}
   .wxkey{padding:10px;font-size:12px;background:#e4f1f8;border-bottom:2px solid var(--edge)}
   .wxkey .addrow{margin-top:6px}.wxkey input{flex:1;font-family:var(--mono)}
   .wxmsg{padding:8px 10px;font-size:12px;background:#fff3cd;border-top:2px solid var(--edge)}
@@ -1863,7 +1863,14 @@ function extractRunwaysFromAtis(textLinesOrString) {
         window.windyInit({ key, lat: 51.0, lon: 10.0, zoom: 6 }, (api) => {
           clearTimeout(t);
           try { api.store.set("overlay", "radar"); } catch {}
-          const map = api.map;
+          const map = api.map, L = window.L;
+          try{   // CARTO Dark Matter base (just above Windy's own base map) and its labels above the radar
+            const at = '&copy; OpenStreetMap contributors &copy; CARTO';
+            map.createPane("cartoBase"); map.getPane("cartoBase").style.zIndex = 201; map.getPane("cartoBase").style.pointerEvents = "none";
+            map.createPane("cartoLbl"); map.getPane("cartoLbl").style.zIndex = 450; map.getPane("cartoLbl").style.pointerEvents = "none";
+            L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png", { pane: "cartoBase", subdomains: "abcd", maxZoom: 19, attribution: at }).addTo(map);
+            L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png", { pane: "cartoLbl", subdomains: "abcd", maxZoom: 19, opacity: .8 }).addTo(map);
+          } catch {}
           fetch("/api/sectors").then(r => r.json()).then(j => {
             if (j && j.ok) window.L.polyline(j.lines, { color: "#cfd4d8", weight: 1, opacity: .85, interactive: false }).addTo(map);
           }).catch(() => {});
