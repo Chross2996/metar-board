@@ -71,6 +71,7 @@
   .attn b{color:#fff;background:var(--red);padding:1px 6px;margin-right:8px}
 
   /* layout */
+  .foot{height:10px;background:var(--bar-dark);border-top:2px solid var(--edge);flex:none}
   .layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) var(--side);--side:clamp(300px,22vw,440px);gap:8px;padding:8px;align-items:stretch;align-content:start}
   .list{display:flex;flex-direction:column;background:var(--list);border:2px solid var(--edge);min-height:calc(66vh - 96px)}
   .row{flex:1 0 auto;display:grid;grid-template-columns:118px 38px auto minmax(0,1fr);column-gap:8px;align-items:start;align-content:center;padding:3px 10px 3px;border-bottom:1px solid var(--line)}
@@ -242,6 +243,7 @@
     </div>
   </div>
 
+  <div class="foot"></div>
 </div>
 
 <dialog id="loa">
