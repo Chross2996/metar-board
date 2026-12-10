@@ -1132,12 +1132,12 @@ function extractRunwaysFromAtis(textLinesOrString) {
     if (!rules.length){ msg("Nothing to look for. Add rules under ⚙ SETTINGS → FIR."); return; }
     if (!online.ok){ msg(online.fails ? "No data" : "Loading…"); return; }
     for (const r of rules){
-      const h = document.createElement("div"); h.className = "th"; h.textContent = r.p + (r.e.length ? "  " + r.e.join(" ") : ""); tacView.appendChild(h);
+      const h = document.createElement("div"); h.className = "th"; h.textContent = (r.p + (r.e.length ? "  " + r.e.join(" ") : "")).replace(/_+/g, " ").replace(/ {3,}/g, "  "); tacView.appendChild(h);
       const hits = online.list.filter(c => c.callsign.startsWith(r.p) && (!r.e.length || r.e.some(x => c.callsign.endsWith(x)))).sort((a, b) => a.callsign.localeCompare(b.callsign));
       if (!hits.length){ const d = document.createElement("div"); d.className = "none"; d.textContent = "None online."; tacView.appendChild(d); continue; }
       for (const c of hits){
         const d = document.createElement("div"); d.className = "ent on";
-        const b = document.createElement("b"); b.textContent = c.callsign;
+        const b = document.createElement("b"); b.textContent = c.callsign.replace(/_+/g, " ");
         d.append(b, document.createTextNode("  " + c.frequency)); d.title = `${c.callsign} ${c.frequency}`; tacView.appendChild(d);
       }
     }
