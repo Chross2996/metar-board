@@ -266,7 +266,7 @@
 </div>
 
 <dialog id="wx">
-  <div class="dh"><span>WX MAP · RADAR + SECTORS</span><span><span id="wxTime" style="font-family:var(--mono);margin-right:8px"></span><button class="btn sm" id="wxPlay">PAUSE</button> <button class="btn sm" id="wxClose">✕</button></span></div>
+  <div class="dh"><span>WX MAP · RADAR + SECTORS</span><span><span id="wxTime" style="font-family:var(--mono);margin-right:8px"></span><button class="btn sm" id="wxPlay">PLAY</button> <button class="btn sm" id="wxLatest">LATEST</button> <button class="btn sm" id="wxClose">✕</button></span></div>
   <div id="wxMap"><div id="windy"></div></div>
   <div class="wxmsg" id="wxMsg" hidden></div>
 </dialog>
@@ -1912,6 +1912,12 @@ function extractRunwaysFromAtis(textLinesOrString) {
   $("wxBtn").addEventListener("click", () => { $("wx").showModal(); if (wx.map){ wx.map.invalidateSize(); wxRadar(wx.map).catch(() => {}); } wxStart(); });
   $("wxClose").addEventListener("click", () => $("wx").close());
   $("wxPlay").addEventListener("click", () => wxPlay(!wx.playing));
+  $("wxLatest").addEventListener("click", () => {   // stop the loop and freeze on the newest radar frame
+    if (!wx.frames.length) return;
+    wxPlay(false);
+    const n = wx.frames.length - 1; wxLayer(n); setTimeout(() => wxShow(n), 300);
+    wxShow(n);
+  });
   $("mlkBtn").addEventListener("click", () => { mlk.showModal(); mlkIn.focus(); mlkIn.select(); });
   $("mlkClose").addEventListener("click", () => mlk.close());
 
