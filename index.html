@@ -153,13 +153,10 @@
   #wxMap{position:relative;flex:1;min-height:0;background:#10161d}
   #windy{position:absolute;inset:0}
   #wxMap{background:#0d1117}
-  .wxkey{padding:10px;font-size:12px;background:#e4f1f8;border-bottom:2px solid var(--edge)}
-  .wxkey .addrow{margin-top:6px}.wxkey input{flex:1;font-family:var(--mono)}
   .wxmsg{padding:8px 10px;font-size:12px;background:#fff3cd;border-top:2px solid var(--edge)}
   dialog#mlk{width:min(640px,94vw);padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
   dialog#mlk::backdrop{background:rgba(0,30,60,.55)}
   .mlkb{padding:10px}
-  #wxKeyIn{text-transform:none!important}
   #mlkIn{width:100%;font-family:var(--mono);font-size:16px;font-weight:700;text-transform:uppercase;margin-bottom:8px}
   #mlkOut .it{border:1px solid #8fb0c3;background:#e4f1f8;padding:6px 8px;margin-bottom:6px;font-family:var(--mono);font-size:14px;line-height:1.35;white-space:pre-wrap;word-break:break-word;color:#0b1d2b}
   #mlkOut .it b{display:block;font-size:16px}
@@ -266,11 +263,7 @@
 </div>
 
 <dialog id="wx">
-  <div class="dh"><span>WX MAP · RADAR + SECTORS</span><span><button class="btn sm" id="wxKey" title="Change the Windy API key">KEY</button> <button class="btn sm" id="wxClose">✕</button></span></div>
-  <div class="wxkey" id="wxKeyBox" hidden>
-    <div>The map uses the Windy Map Forecast API. Paste your free API key (windy.com → api.windy.com/keys → Map Forecast API). It is kept in this browser only.</div>
-    <div class="addrow"><input type="text" id="wxKeyIn" placeholder="Windy API key" autocomplete="off" spellcheck="false"><button class="btn" id="wxKeySave">SAVE</button></div>
-  </div>
+  <div class="dh"><span>WX MAP · RADAR + SECTORS</span><span><span id="wxTime" style="font-family:var(--mono);margin-right:8px"></span><button class="btn sm" id="wxPlay">PAUSE</button> <button class="btn sm" id="wxClose">✕</button></span></div>
   <div id="wxMap"><div id="windy"></div></div>
   <div class="wxmsg" id="wxMsg" hidden></div>
 </dialog>
@@ -1844,76 +1837,58 @@ function extractRunwaysFromAtis(textLinesOrString) {
   }
   mlkIn.addEventListener("input", () => { clearTimeout(mlkT); mlkT = setTimeout(mlkRun, 350); });
   mlkIn.addEventListener("keydown", (e) => { if (e.key === "Enter"){ clearTimeout(mlkT); mlkRun(); } });
-  /* ---- WX map: Windy radar + VATGlasses sector lines on a dark map (Windy Map Forecast API, needs the user's own free key) ---- */
-  const WXKEY_LS = "metarBoard.windyKey";
-  const wx = { started: false, busy: false };
+  /* ---- WX map: RainViewer radar (no key) + VATGlasses sector lines on a dark CARTO map ---- */
+  const wx = { started: false, busy: false, frames: [], layers: [], idx: 0, timer: null, playing: true, map: null };
   const wxMsg = (t) => { const m = $("wxMsg"); m.hidden = !t; m.textContent = t || ""; };
   const loadScript = (src) => new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("Could not load " + src)); document.head.appendChild(s); });
-  const wxKey = () => { try { return (localStorage.getItem(WXKEY_LS) || "").trim(); } catch { return ""; } };
-  function wxLayers(map){
-    const L = window.L;
-    try{   // CARTO Dark Matter base (just above Windy's own base map) and its labels above the radar
-      const at = '&copy; OpenStreetMap contributors &copy; CARTO';
-      map.createPane("cartoBase"); map.getPane("cartoBase").style.zIndex = 201; map.getPane("cartoBase").style.pointerEvents = "none";
-      map.createPane("cartoLbl"); map.getPane("cartoLbl").style.zIndex = 450; map.getPane("cartoLbl").style.pointerEvents = "none";
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png", { pane: "cartoBase", subdomains: "abcd", maxZoom: 19, attribution: at }).addTo(map);
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png", { pane: "cartoLbl", subdomains: "abcd", maxZoom: 19, opacity: .8 }).addTo(map);
-    } catch {}
-    fetch("/api/sectors").then(r => r.json()).then(j => {
-      if (j && j.ok) L.polyline(j.lines, { color: "#cfd4d8", weight: 1, opacity: .85, interactive: false }).addTo(map);
-      else wxMsg((($("wxMsg").textContent) + " Sector lines: " + ((j && j.error) || "not available")).trim());
-    }).catch(() => wxMsg((($("wxMsg").textContent) + " Sector lines could not be loaded.").trim()));
+  function wxShow(i){
+    if (!wx.layers.length) return;
+    wx.layers.forEach((l, k) => l.setOpacity(k === i ? .7 : 0));
+    wx.idx = i;
+    const t = new Date(wx.frames[i].time * 1000);
+    $("wxTime").textContent = String(t.getUTCHours()).padStart(2, "0") + String(t.getUTCMinutes()).padStart(2, "0") + "Z";
   }
-  function wxFallback(why){   // Windy did not start: still show the dark map with the sector lines (no radar)
-    try{
-      if (!document.getElementById("wxLeafCss")){ const l = document.createElement("link"); l.id = "wxLeafCss"; l.rel = "stylesheet"; l.href = "https://unpkg.com/leaflet@1.4.0/dist/leaflet.css"; document.head.appendChild(l); }
-      const el = $("windy"); el.innerHTML = "";
-      const map = window.L.map(el, { center: [51, 10], zoom: 6 });
-      wxLayers(map);
-    } catch {}
-    wxMsg((why || "") + " (showing sector lines only, no radar)");
+  function wxPlay(on){
+    wx.playing = on; $("wxPlay").textContent = on ? "PAUSE" : "PLAY";
+    clearInterval(wx.timer);
+    if (on) wx.timer = setInterval(() => wxShow((wx.idx + 1) % wx.layers.length), 700);
+  }
+  async function wxRadar(map){
+    const L = window.L;
+    const r = await fetch("https://api.rainviewer.com/public/weather-maps.json");
+    if (!r.ok) throw new Error("RainViewer answered " + r.status);
+    const j = await r.json();
+    const frames = ((j.radar && j.radar.past) || []).slice(-10);
+    if (!frames.length) throw new Error("RainViewer returned no radar frames");
+    map.createPane("radar"); map.getPane("radar").style.zIndex = 300; map.getPane("radar").style.pointerEvents = "none";
+    wx.frames = frames;
+    wx.layers = frames.map(f => L.tileLayer(j.host + f.path + "/256/{z}/{x}/{y}/2/1_0.png", { pane: "radar", opacity: 0, maxNativeZoom: 7, maxZoom: 12, attribution: 'Radar &copy; <a href="https://www.rainviewer.com" target="_blank">RainViewer</a>' }).addTo(map));
+    wxShow(frames.length - 1); wxPlay(true);
   }
   async function wxStart(){
     if (wx.started || wx.busy) return;
-    const key = wxKey();
-    $("wxKeyBox").hidden = !!key;
-    wx.busy = true;
-    if (!key){
-      try{ if (!window.L) await loadScript("https://unpkg.com/leaflet@1.4.0/dist/leaflet.js"); wxFallback("No Windy key saved - click KEY for the radar."); wx.started = true; } catch (e){ wxMsg(e.message); }
-      wx.busy = false; return;
-    }
-    wxMsg("Loading map…");
-    const ce = console.error, cw = console.warn;
+    wx.busy = true; wxMsg("Loading map…");
     try{
       if (!window.L) await loadScript("https://unpkg.com/leaflet@1.4.0/dist/leaflet.js");
-      if (!window.windyInit) await loadScript("https://api.windy.com/assets/map-forecast/libBoot.js");
-      const logs = [];
-      console.error = (...a) => { logs.push(a.map(String).join(" ")); ce.apply(console, a); };
-      console.warn = (...a) => { logs.push(a.map(String).join(" ")); cw.apply(console, a); };
-      const diag = () => { const w = ($("windy").innerText || "").trim().slice(0, 160); return (w ? "Windy says: " + w + " " : "") + logs.slice(-3).join(" | ").slice(0, 300); };
-      window.addEventListener("error", (ev) => logs.push(ev.message || "error"));
-      await new Promise((ok, bad) => {
-        const t = setTimeout(() => bad(new Error("The map did not start. " + (diag() || "No error reported — the key may not be a Map Forecast API key, or the domain is not allowed for it."))), 12000);
-        window.windyInit({ key, verbose: true, lat: 51.0, lon: 10.0, zoom: 6 }, (api) => {
-          clearTimeout(t);
-          try { api.store.set("overlay", "radar"); } catch {}
-          wxLayers(api.map);
-          ok();
-        });
-      });
-      console.error = ce; console.warn = cw;
+      if (!document.getElementById("wxLeafCss")){ const l = document.createElement("link"); l.id = "wxLeafCss"; l.rel = "stylesheet"; l.href = "https://unpkg.com/leaflet@1.4.0/dist/leaflet.css"; document.head.appendChild(l); }
+      const L = window.L;
+      const map = wx.map = L.map($("windy"), { center: [51, 10], zoom: 6, minZoom: 3, maxZoom: 12, zoomControl: true });
+      const at = '&copy; OpenStreetMap contributors &copy; CARTO';
+      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png", { subdomains: "abcd", maxZoom: 19, attribution: at }).addTo(map);
+      map.createPane("lbl"); map.getPane("lbl").style.zIndex = 450; map.getPane("lbl").style.pointerEvents = "none";
+      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png", { pane: "lbl", subdomains: "abcd", maxZoom: 19, opacity: .8 }).addTo(map);
       wx.started = true; wxMsg("");
-    } catch (e){ console.error = ce; console.warn = cw; wxFallback(e.message || "Could not load the map."); }
+      fetch("/api/sectors").then(r => r.json()).then(j => {
+        if (j && j.ok) L.polyline(j.lines, { color: "#cfd4d8", weight: 1, opacity: .85, interactive: false }).addTo(map);
+        else wxMsg("Sector lines: " + ((j && j.error) || "not available"));
+      }).catch(() => wxMsg("Sector lines could not be loaded."));
+      wxRadar(map).catch(e => wxMsg("Radar: " + (e.message || "could not load")));
+    } catch (e){ wxMsg(e.message || "Could not load the map."); }
     finally { wx.busy = false; }
   }
-  $("wxBtn").addEventListener("click", () => { $("wx").showModal(); wxStart(); });
+  $("wxBtn").addEventListener("click", () => { $("wx").showModal(); if (wx.map) wx.map.invalidateSize(); wxStart(); });
   $("wxClose").addEventListener("click", () => $("wx").close());
-  $("wxKey").addEventListener("click", () => { $("wxKeyBox").hidden = !$("wxKeyBox").hidden; $("wxKeyIn").value = wxKey(); });
-  $("wxKeySave").addEventListener("click", () => {
-    const k = $("wxKeyIn").value.trim(); if (!k) return;
-    try { localStorage.setItem(WXKEY_LS, k); } catch {}
-    location.reload();
-  });
+  $("wxPlay").addEventListener("click", () => wxPlay(!wx.playing));
   $("mlkBtn").addEventListener("click", () => { mlk.showModal(); mlkIn.focus(); mlkIn.select(); });
   $("mlkClose").addEventListener("click", () => mlk.close());
 
