@@ -1128,14 +1128,18 @@ function extractRunwaysFromAtis(textLinesOrString) {
     a.rules = a.rules || [];
     a.rules.forEach((r, i) => {
       const row = document.createElement("div"); row.style.cssText = "display:flex;gap:6px;align-items:center;margin:3px 0";
-      const hd = document.createElement("input"); hd.type = "text"; hd.maxLength = 40; hd.placeholder = "Header, e.g. Bremen Radar"; hd.value = r.h; hd.style.cssText = "width:36%;flex:none;margin:0";
+      const hd = document.createElement("input"); hd.type = "text"; hd.maxLength = 40; hd.placeholder = "Header, e.g. Bremen Radar"; hd.value = r.h; hd.style.cssText = "width:30%;flex:none;margin:0";
       const bg = document.createElement("input"); bg.type = "text"; bg.maxLength = 120; bg.placeholder = "Beginnings: EDWW EDDH"; bg.value = r.p.join(" "); bg.style.cssText = "flex:1;min-width:0;margin:0";
       const rm = document.createElement("button"); rm.className = "btn sm danger"; rm.textContent = "✕";
       hd.addEventListener("input", () => { r.h = hd.value.slice(0, 40); live(); });
       bg.addEventListener("input", () => { r.p = begList(bg.value); live(); });
       bg.addEventListener("blur", () => { bg.value = r.p.join(" "); });
       rm.addEventListener("click", () => { a.rules.splice(i, 1); live(); renderSecRules(); });
-      row.append(hd, bg, rm); box.appendChild(row);
+      const up = document.createElement("button"); up.className = "btn sm"; up.textContent = "▲"; up.disabled = i === 0;
+      const dn = document.createElement("button"); dn.className = "btn sm"; dn.textContent = "▼"; dn.disabled = i === a.rules.length - 1;
+      up.addEventListener("click", () => { if (moveItem(a.rules, i, -1)){ live(); renderSecRules(); } });
+      dn.addEventListener("click", () => { if (moveItem(a.rules, i, +1)){ live(); renderSecRules(); } });
+      row.append(hd, bg, up, dn, rm); box.appendChild(row);
     });
     if (!a.rules.length){ const h = document.createElement("div"); h.className = "hint"; h.textContent = "No sections yet."; box.appendChild(h); }
     // copy target list
