@@ -30,6 +30,7 @@ export function toAirports(data) {
   for (const [icao, a] of Object.entries(data.airports || {})) {
     const c = a && a.coord;
     if (!Array.isArray(c) || !isFinite(c[0]) || !isFinite(c[1])) continue;
+    if (!Array.isArray(a.topdown) || !a.topdown.length) continue;               // only airports with a top-down definition
     out.push([icao, Math.round(c[0] * 1e4) / 1e4, Math.round(c[1] * 1e4) / 1e4, a.callsign || ""]);
   }
   return out;
