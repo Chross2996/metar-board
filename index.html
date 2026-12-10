@@ -1838,7 +1838,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
   mlkIn.addEventListener("input", () => { clearTimeout(mlkT); mlkT = setTimeout(mlkRun, 350); });
   mlkIn.addEventListener("keydown", (e) => { if (e.key === "Enter"){ clearTimeout(mlkT); mlkRun(); } });
   /* ---- WX map: RainViewer radar (no key) + VATGlasses sector lines on a dark CARTO map ---- */
-  const wx = { started: false, busy: false, frames: [], layers: [], idx: 0, timer: null, playing: true, map: null };
+  const wx = { started: false, busy: false, frames: [], layers: [], idx: 0, timer: null, playing: false, map: null };
   const wxMsg = (t) => { const m = $("wxMsg"); m.hidden = !t; m.textContent = t || ""; };
   const loadScript = (src) => new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("Could not load " + src)); document.head.appendChild(s); });
   function wxShow(i){
@@ -1871,11 +1871,15 @@ function extractRunwaysFromAtis(textLinesOrString) {
     const j = await r.json();
     const frames = ((j.radar && j.radar.past) || []).slice(-10);
     if (!frames.length) throw new Error("RainViewer returned no radar frames");
-    map.createPane("radar"); map.getPane("radar").style.zIndex = 300; map.getPane("radar").style.pointerEvents = "none";
-    wx.frames = frames; wx.host = j.host; wx.layers = [];
+    if (!map.getPane("radar")){ map.createPane("radar"); map.getPane("radar").style.zIndex = 300; map.getPane("radar").style.pointerEvents = "none"; }
+    const was = wx.playing;
+    (wx.layers || []).forEach(l => l && map.removeLayer(l));
+    wx.frames = frames; wx.host = j.host; wx.layers = []; wx.idx = 0;
     wxLayer(frames.length - 1); wxShow(frames.length - 1);   // newest frame only; PLAY loads the others
-    wxPlay(false);
+    wxPlay(!!was);
   }
+  setInterval(() => { if (wx.map && $("wx").open) wxRadar(wx.map).catch(() => {}); }, 300000);   // new radar frames every 5 minutes
+  $("wx").addEventListener("close", () => wxPlay(false));
   async function wxStart(){
     if (wx.started || wx.busy) return;
     wx.busy = true; wxMsg("Loading map…");
@@ -1895,7 +1899,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     } catch (e){ wxMsg(e.message || "Could not load the map."); }
     finally { wx.busy = false; }
   }
-  $("wxBtn").addEventListener("click", () => { $("wx").showModal(); if (wx.map) wx.map.invalidateSize(); wxStart(); });
+  $("wxBtn").addEventListener("click", () => { $("wx").showModal(); if (wx.map){ wx.map.invalidateSize(); wxRadar(wx.map).catch(() => {}); } wxStart(); });
   $("wxClose").addEventListener("click", () => $("wx").close());
   $("wxPlay").addEventListener("click", () => wxPlay(!wx.playing));
   $("mlkBtn").addEventListener("click", () => { mlk.showModal(); mlkIn.focus(); mlkIn.select(); });
