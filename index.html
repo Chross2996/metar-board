@@ -139,6 +139,8 @@
   .tac-empty{padding:8px 10px;font-size:12px;color:#244a63}
   #tacView .ent{padding:0 10px;margin:1px 0}
   #tacView .ent b{color:inherit}
+  #tacView .nb{color:#4d6b80;font-weight:400;font-size:11px}
+  .mychip{display:inline-block;background:#e9f3fa;border:1px solid #9fc0d6;border-radius:3px;padding:1px 4px;margin:0 4px 4px 0;font-size:11px}
   #tacView .none{padding:0 10px 2px;font-size:12px;color:#244a63}
   .bottom .notespb{display:flex;columns:auto;padding:6px 8px}
   textarea#notes{width:100%;min-height:96px;resize:none;flex:1;font-family:var(--mono);font-size:12px;background:transparent;border-color:transparent}
@@ -324,6 +326,13 @@
         <div class="row2" style="margin-top:4px"><button class="btn sm" id="secAdd">+ ADD</button></div>
         <div style="display:flex;gap:6px;margin-top:6px"><select id="secCopySel" style="flex:1;min-width:0"></select><button class="btn sm" id="secCopy">COPY</button></div>
         <div class="hint" id="secCopyNote" style="margin:3px 0 0"></div>
+        <div style="font-size:11px;font-weight:700;margin:12px 0 2px">NEIGHBOURS OF MY SECTOR (VATGlasses)</div>
+        <div class="hint" style="margin:0 0 4px">Pick the position(s) you control. Active Sectors then lists only the online stations that control the airspace bordering yours.</div>
+        <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:2px 0"><input type="checkbox" id="myOnly"> Show only neighbours of my sector</label>
+        <div id="myChips" style="margin:4px 0"></div>
+        <input type="text" id="myQ" style="width:100%;box-sizing:border-box" placeholder="Add position: WWW, Bremen, 127.675, EDDH" autocomplete="off" spellcheck="false">
+        <div id="myRes"></div>
+        <div class="hint" id="myNote" style="margin:3px 0 0"></div>
       </div>
     </div>
 
@@ -422,7 +431,9 @@
       const afir = fids.has(a.fir) ? a.fir : firs[0].id;
       const fo = firs.find(x => x.id === afir);
       const rules = Array.isArray(a.rules) ? sanitizeRules(a.rules) : (fo && fo.oldRules ? fo.oldRules.map(r => ({ h: r.h, p: [...r.p] })) : [{ h: fo ? fo.name : afir, p: [fo ? fo.name : afir] }]);   // rules used to be per FIR
-      areas.push({ id, fir: afir, name, stations, tra, rules });
+      const myRaw = a.my && typeof a.my === "object" ? a.my : {};
+      const my = { pos: uniq((Array.isArray(myRaw.pos) ? myRaw.pos : []).map(x => String(x).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8)).filter(Boolean)).slice(0, 30), only: !!myRaw.only };
+      areas.push({ id, fir: afir, name, stations, tra, rules, my });
     }
     if (!areas.length) return null;
     for (const f of firs){                              // every FIR needs at least one area
@@ -1120,9 +1131,136 @@ function extractRunwaysFromAtis(textLinesOrString) {
 
   /* ---- Active Sectors: online stations that match the rules of this FIR (Settings → FIR): beginning + endings ---- */
   const tacView = $("tacView");
+  /* ---- VATGlasses data: positions, airspaces, neighbouring airspaces ---- */
+  const VG_URL = "https://raw.githubusercontent.com/vatglasses-project/vatglasses-data/main/data/ed.json";
+  const VG_EPS = 0.002;      // degrees (~200 m): outlines closer than this count as touching
+  const VG_FL = 5;           // flight levels: altitude bands closer than this count as touching (stacked sectors)
+  const vgDms = (s) => { const n = s.length === 6 ? 2 : 3; return +s.slice(0, n) + (+s.slice(n, n + 2)) / 60 + (+s.slice(n + 2)) / 3600; };
+  const vgFreq = (f) => { const n = parseFloat(f); return isFinite(n) ? n.toFixed(3) : ""; };
+  function vgParse(d){
+    const groups = {}; for (const [k, v] of Object.entries(d.groups || {})) groups[k] = (v && v.name) || k;
+    const pos = {};
+    for (const [id, p] of Object.entries(d.positions || {})){
+      pos[id] = { id, call: p.callsign || id, freq: vgFreq(p.frequency), type: p.type || "", pre: (p.pre && p.pre[0]) || "" };
+    }
+    const air = [];
+    for (const a of d.airspace || []){
+      const secs = [];
+      for (const s of a.sectors || []){
+        const pts = [];
+        for (const p of s.points || []){
+          if (!Array.isArray(p) || !/^\d{6}$/.test(p[0]) || !/^\d{7}$/.test(p[1])) continue;
+          const q = [vgDms(p[0]), vgDms(p[1])], l = pts[pts.length - 1];
+          if (!l || l[0] !== q[0] || l[1] !== q[1]) pts.push(q);
+        }
+        if (pts.length < 3) continue;
+        let a0 = 90, a1 = -90, o0 = 180, o1 = -180;
+        for (const q of pts){ a0 = Math.min(a0, q[0]); a1 = Math.max(a1, q[0]); o0 = Math.min(o0, q[1]); o1 = Math.max(o1, q[1]); }
+        secs.push({ min: +s.min || 0, max: +s.max || 0, pts, bb: [a0, a1, o0, o1] });
+      }
+      if (secs.length) air.push({ name: a.id || a.uid || "?", group: a.group || "", owner: Array.isArray(a.owner) ? a.owner : [], secs });
+    }
+    return { groups, pos, air };
+  }
+  const vgK = Math.cos(51 * Math.PI / 180);   // longitude shrink at German latitudes
+  function vgSegDist(a, b, c, d){   // distance between segments ab and cd (points are [lat,lon]); 0 when they cross
+    const P = (p) => [p[1] * vgK, p[0]];
+    const A = P(a), B = P(b), C = P(c), D = P(d);
+    const cr = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+    const d1 = cr(A, B, C), d2 = cr(A, B, D), d3 = cr(C, D, A), d4 = cr(C, D, B);
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0;
+    const pd = (p, s, e) => { const dx = e[0] - s[0], dy = e[1] - s[1], L = dx * dx + dy * dy; let t = L ? ((p[0] - s[0]) * dx + (p[1] - s[1]) * dy) / L : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - s[0] - t * dx, p[1] - s[1] - t * dy); };
+    return Math.min(pd(A, C, D), pd(B, C, D), pd(C, A, B), pd(D, A, B));
+  }
+  function vgInside(pt, poly){   // point in polygon (ray casting)
+    let in_ = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++){
+      const a = poly[i], b = poly[j];
+      if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < (b[0] - a[0]) * (pt[1] - a[1]) / (b[1] - a[1]) + a[0]) in_ = !in_;
+    }
+    return in_;
+  }
+  function vgTouch(P, Q){   // outlines touch (or come within VG_EPS) or one lies inside the other
+    const pb = P.bb, qb = Q.bb, e = VG_EPS;
+    if (pb[1] + e < qb[0] || qb[1] + e < pb[0] || pb[3] + e < qb[2] || qb[3] + e < pb[2]) return false;
+    const p = P.pts, q = Q.pts;
+    for (let i = 0; i < p.length; i++){
+      const a = p[i], b = p[(i + 1) % p.length];
+      for (let j = 0; j < q.length; j++) if (vgSegDist(a, b, q[j], q[(j + 1) % q.length]) <= e) return true;
+    }
+    return vgInside(p[0], q) || vgInside(q[0], p);
+  }
+  function vgAdjacency(air){   // adj[i] = Set of airspace indexes that touch airspace i (outline contact + overlapping or stacked altitude band)
+    const adj = air.map(() => new Set());
+    for (let i = 0; i < air.length; i++) for (let j = i + 1; j < air.length; j++){
+      let hit = false;
+      for (const s of air[i].secs){ for (const t of air[j].secs){
+        if (s.min > t.max + VG_FL || t.min > s.max + VG_FL) continue;
+        if (vgTouch(s, t)){ hit = true; break; }
+      } if (hit) break; }
+      if (hit){ adj[i].add(j); adj[j].add(i); }
+    }
+    return adj;
+  }
+
+  const vg = { ready: false, err: "", loading: null, groups: {}, pos: {}, air: [], adj: [] };
+  function vgLoad(){
+    if (vg.ready) return Promise.resolve();
+    if (vg.loading) return vg.loading;
+    vg.loading = fetch(VG_URL).then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(d => {
+      Object.assign(vg, vgParse(d)); vg.adj = vgAdjacency(vg.air); vg.ready = true; vg.err = "";
+    }).catch(e => { vg.err = (e && e.message) || "failed"; vg.loading = null; setTimeout(() => { if (!vg.ready && !vg.loading && vg.err){ vg.err = ""; renderSectors(); } }, 30000); throw e; });
+    return vg.loading;
+  }
+  // my airspaces = every airspace the selected positions can control; neighbours = airspaces that touch them
+  function vgMine(ids){ const s = new Set(ids), out = []; vg.air.forEach((a, i) => { if (a.owner.some(o => s.has(o))) out.push(i); }); return out; }
+  function vgNeigh(mine){ const m = new Set(mine), nb = new Set(); for (const i of mine) for (const j of vg.adj[i]) if (!m.has(j)) nb.add(j); return [...nb]; }
+  function vgController(air){   // first position in the owner list that is online (matched by frequency), like VATGlasses does
+    for (const id of air.owner){
+      const p = vg.pos[id]; if (!p || !p.freq) continue;
+      const c = online.list.find(x => /_(CTR|APP)$/.test(x.callsign) && vgFreq(x.frequency) === p.freq);
+      if (c) return { p, c };
+    }
+    return null;
+  }
+  function renderNeighbours(a){
+    const msg = (t) => { const e = document.createElement("div"); e.className = "tac-empty"; e.textContent = t; tacView.appendChild(e); };
+    const ids = (a.my && a.my.pos) || [];
+    if (!ids.length){ msg("No sector defined. ⚙ SETTINGS → Selected area → Neighbours of my sector."); return; }
+    if (!vg.ready){
+      msg(vg.err ? "Sector data unavailable (" + vg.err + ")" : "Loading sector data…");
+      if (!vg.err) vgLoad().then(renderSectors).catch(renderSectors);
+      return;
+    }
+    if (!online.ok){ msg(online.fails ? "No data" : "Loading…"); return; }
+    const mine = vgMine(ids), sel = new Set(ids);
+    const hd = document.createElement("div"); hd.className = "none"; hd.textContent = "Neighbours of " + ids.join(" "); tacView.appendChild(hd);
+    if (!mine.length){ msg("The selected position(s) have no airspace in the VATGlasses data."); return; }
+    const st = new Map();   // callsign -> { c, groups, names }
+    for (const j of vgNeigh(mine).sort((x, y) => vg.air[x].name.localeCompare(vg.air[y].name))){
+      const ar = vg.air[j], ctl = vgController(ar);
+      if (!ctl || sel.has(ctl.p.id)) continue;
+      let e = st.get(ctl.c.callsign); if (!e){ e = { c: ctl.c, g: vg.groups[ar.group] || ar.group, names: [] }; st.set(ctl.c.callsign, e); }
+      e.names.push(ar.name);
+    }
+    if (!st.size){ const d = document.createElement("div"); d.className = "none"; d.textContent = "No neighbours online."; tacView.appendChild(d); return; }
+    const byG = new Map();
+    for (const e of st.values()){ if (!byG.has(e.g)) byG.set(e.g, []); byG.get(e.g).push(e); }
+    for (const g of [...byG.keys()].sort()){
+      const h = document.createElement("div"); h.className = "th"; h.textContent = g; tacView.appendChild(h);
+      for (const e of byG.get(g).sort((x, y) => x.c.callsign.localeCompare(y.c.callsign))){
+        const d = document.createElement("div"); d.className = "ent on";
+        const b = document.createElement("b"); b.textContent = e.c.callsign.replace(/_+/g, " ");
+        const sp = document.createElement("span"); sp.className = "nb"; sp.textContent = " · " + e.names.slice(0, 3).join(", ") + (e.names.length > 3 ? " +" + (e.names.length - 3) : "");
+        d.append(b, document.createTextNode("  " + e.c.frequency), sp); d.title = `${e.c.callsign} ${e.c.frequency} — borders: ${e.names.join(", ")}`; tacView.appendChild(d);
+      }
+    }
+  }
   function renderSectors(){
     tacView.innerHTML = "";
-    const rules = activeArea().rules || [];
+    const act = activeArea();
+    if (act.my && act.my.only){ renderNeighbours(act); return; }
+    const rules = act.rules || [];
     const msg = (t) => { const e = document.createElement("div"); e.className = "tac-empty"; e.textContent = t; tacView.appendChild(e); };
     if (!rules.length){ msg("Nothing to look for. Add sections under ⚙ SETTINGS → Selected area → Active Sectors."); return; }
     if (!online.ok){ msg(online.fails ? "No data" : "Loading…"); return; }
@@ -1170,6 +1308,44 @@ function extractRunwaysFromAtis(textLinesOrString) {
       if (og.children.length) sel.appendChild(og);
     }
   }
+  // Settings: "My sector" (VATGlasses positions) for the neighbour view
+  function renderMy(){
+    const a = editArea(); if (!a || !$("myChips")) return;
+    a.my = a.my || { pos: [], only: false };
+    const live = () => { saveConfig(); if (isActiveArea(a.id)) renderSectors(); renderMy(); };
+    $("myOnly").checked = !!a.my.only;
+    const chips = $("myChips"); chips.innerHTML = "";
+    for (const id of a.my.pos){
+      const p = vg.pos[id], c = document.createElement("span"); c.className = "mychip";
+      c.textContent = p ? `${id} · ${p.call} ${p.freq}` : id;
+      const x = document.createElement("button"); x.className = "btn sm danger"; x.textContent = "✕"; x.style.cssText = "margin-left:6px;padding:0 5px";
+      x.addEventListener("click", () => { a.my.pos = a.my.pos.filter(v => v !== id); live(); });
+      c.appendChild(x); chips.appendChild(c);
+    }
+    const note = $("myNote");
+    if (!a.my.pos.length) note.textContent = "No position selected yet.";
+    else if (!vg.ready) note.textContent = vg.err ? "Sector data unavailable (" + vg.err + ")." : "Loading sector data…";
+    else { const m = vgMine(a.my.pos); note.textContent = `${m.length} airspace${m.length === 1 ? "" : "s"} of yours · ${vgNeigh(m).length} neighbouring.`; }
+    if (!vg.ready && !vg.err) vgLoad().then(renderMy).catch(renderMy);
+  }
+  $("myOnly").addEventListener("change", () => { const a = editArea(); a.my = a.my || { pos: [], only: false }; a.my.only = $("myOnly").checked; saveConfig(); if (isActiveArea(a.id)) renderSectors(); });
+  $("myQ").addEventListener("input", () => {
+    const a = editArea(), box = $("myRes"), q = $("myQ").value.trim().toLowerCase();
+    box.innerHTML = ""; if (!q) return;
+    vgLoad().then(() => {
+      if ($("myQ").value.trim().toLowerCase() !== q) return;
+      const terms = q.split(/\s+/);
+      const hits = Object.values(vg.pos).filter(p => /^(CTR|APP)$/.test(p.type) && !(a.my.pos || []).includes(p.id) &&
+        terms.every(t => `${p.id} ${p.call} ${p.freq} ${p.pre} ${vg.groups[p.pre] || ""}`.toLowerCase().includes(t))).slice(0, 12);
+      if (!hits.length){ const d = document.createElement("div"); d.className = "hint"; d.textContent = "No match."; box.appendChild(d); return; }
+      for (const p of hits){
+        const b = document.createElement("button"); b.className = "btn sm"; b.style.cssText = "display:block;width:100%;text-align:left;margin:2px 0";
+        b.textContent = `${p.id} · ${p.call} ${p.freq} · ${vg.groups[p.pre] || p.pre}`;
+        b.addEventListener("click", () => { a.my.pos = [...(a.my.pos || []), p.id].slice(0, 30); $("myQ").value = ""; box.innerHTML = ""; saveConfig(); if (isActiveArea(a.id)) renderSectors(); renderMy(); });
+        box.appendChild(b);
+      }
+    }).catch(() => { box.innerHTML = ""; const d = document.createElement("div"); d.className = "hint"; d.textContent = "Sector data unavailable."; box.appendChild(d); });
+  });
   $("secCopy").addEventListener("click", () => {
     const a = editArea(), v = $("secCopySel").value, note = $("secCopyNote");
     if (!v){ note.textContent = "Choose where to copy to."; return; }
@@ -1592,7 +1768,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     const fcur = config.firs.find(f => f.id === a.fir) || config.firs[0];
     if (document.activeElement !== $("firName")) $("firName").value = fcur.name;
     $("delFir").disabled = config.firs.length <= 1;
-    renderSecRules();
+    renderSecRules(); renderMy();
     config.areas.forEach((x, i) => {
       if (x.fir !== a.fir) return;
       const line = document.createElement("div");
