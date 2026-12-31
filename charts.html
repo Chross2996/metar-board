@@ -42,6 +42,8 @@
   .chart .n{color:#4d6b80;min-width:20px;font-family:var(--mono)}
   .chart .t{flex:1;white-space:normal;word-break:break-word}
   .tag{font-size:10px;padding:1px 4px;border:1px solid currentColor;border-radius:2px;letter-spacing:.5px}
+  .sub{grid-column:1/-1;font-size:11px;font-weight:700;letter-spacing:1px;color:#4d6b80;padding:4px 2px 0;border-bottom:1px solid var(--edge)}
+  .tag.star{color:#7a2a8a}
   .tag.ad{color:#0b7d3e} .tag.wpt{color:#4a6a80} .tag.apch{color:#8a5a00} .tag.sid{color:#0a4fa5}
 
   .foot{padding:6px 10px;display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between;background:var(--bar-dark);color:#e8f6ff;font-family:var(--mono);font-size:11px;border-top:2px solid var(--edge)}
@@ -70,6 +72,7 @@
   <div id="list"></div>
   <div class="foot">
     <div>Charts: <span id="totalCnt"></span></div>
+    <div id="cfCredit" style="display:none">Airport charts: ChartFox (chartfox.org) &bull; for flight simulation use only</div>
     <div>Keys in viewer: &larr; &rarr; = prev/next • Esc = close</div>
   </div>
 </div>
@@ -79,6 +82,7 @@
     <button id="vPrev">&larr; PREV</button>
     <button id="vNext">NEXT &rarr;</button>
     <div class="vtitle" id="vTitle"></div>
+    <div id="vCredit" style="color:#cfe8f7;font-size:11px"></div>
     <a class="pill" id="vOpen" target="_blank" rel="noopener">OPEN / DOWNLOAD</a>
     <button id="vClose">CLOSE ✕</button>
   </div>
@@ -128,6 +132,28 @@
     return null;
   }
 
+  // ChartFox (server proxy /api/chartfox): loaded per airport that has no local charts
+  const CF = {};
+  const CFORDER = [3,4,5,6,7,1,2,0,99];
+  const CFNAME = {3:"GROUND / AERODROME",4:"SID",5:"STAR",6:"APPROACH",7:"TRANSITION",1:"GENERAL",2:"TEXTUAL",0:"OTHER",99:"BRIEFING"};
+  const CFTAG = {3:["ad","AD"],4:["sid","SID"],5:["star","STAR"],6:["apch","IAP"]};
+  let pendingRender = false;
+  function done(){ if (viewer.classList.contains("open")) pendingRender = true; else render(); }
+  async function loadCF(icao){
+    CF[icao] = "loading";
+    try {
+      const r = await fetch("/api/chartfox?icao=" + icao);
+      if (!r.ok) throw 0;
+      const d = (await r.json()).data || {};
+      const items = [];
+      for (const t of CFORDER) for (const c of (d[t] || []))
+        items.push({ id:c.id, type:t, group:CFNAME[t], title:c.name + (c.code ? " (" + c.code + ")" : ""), rwy:(c.rwy || []).join(" "), url:"/api/chartfox?chart=" + c.id, cf:true });
+      CF[icao] = { items };
+      if (items.length) document.getElementById("cfCredit").style.display = "";
+    } catch { CF[icao] = { items:[] }; }
+    done();
+  }
+
   let visible = [];   // flat list of charts currently shown (viewer navigation)
   let cur = -1;
 
@@ -148,10 +174,37 @@
       sec.appendChild(head);
 
       if (!ap) {
+        let st = CF[icao];
+        if (st === undefined) { loadCF(icao); st = "loading"; }
+        if (st && st.items && st.items.length) {
+          const its = st.items.filter(c => !term || (icao + " " + c.title + " " + c.rwy).toLowerCase().includes(term));
+          if (!its.length) continue;
+          const cnt = document.createElement("span");
+          cnt.className = "cnt"; cnt.textContent = `${its.length} CHARTS`;
+          head.appendChild(cnt);
+          const grid = document.createElement("div");
+          grid.className = "grid";
+          let lastG = null, k = 0;
+          for (const c of its) {
+            if (c.group !== lastG) { const h = document.createElement("div"); h.className = "sub"; h.textContent = c.group; grid.appendChild(h); lastG = c.group; }
+            const idx = visible.push({ icao, ...c }) - 1;
+            total++; k++;
+            const b = document.createElement("button");
+            b.className = "chart";
+            const tg = CFTAG[c.type];
+            b.innerHTML = `<span class="n">${String(k).padStart(2,"0")}</span><span class="t"></span>` + (tg ? `<span class="tag ${tg[0]}">${tg[1]}</span>` : "");
+            b.querySelector(".t").textContent = c.title;
+            b.addEventListener("click", () => openViewer(idx));
+            grid.appendChild(b);
+          }
+          sec.appendChild(grid);
+          listEl.appendChild(sec);
+          continue;
+        }
         if (term) continue;
         const m = document.createElement("div");
         m.className = "nonemsg";
-        m.textContent = "No charts in this document.";
+        m.textContent = st === "loading" ? "Loading charts…" : "No charts available.";
         sec.appendChild(m);
         listEl.appendChild(sec);
         continue;
@@ -190,13 +243,16 @@
     if (i < 0 || i >= visible.length) return;
     cur = i;
     const c = visible[i];
-    const url = BASE + encodeURI(c.file);
+    const url = c.url || (BASE + encodeURI(c.file));
+    const cr = document.getElementById("vCredit");
+    cr.textContent = c.cf ? "ChartFox • simulation use only" : "";
+    if (c.cf) fetch(url + "&meta=1").then(r => r.json()).then(m => { if (cur === i && m && m.copyright) cr.textContent = "ChartFox • " + m.copyright.replace(/&#169;/g, "©") + " • simulation use only"; }).catch(() => {});
     document.getElementById("vTitle").textContent = `${c.icao} — ${c.title}`;
     document.getElementById("vOpen").href = url;
     frame.src = url + "#view=FitH";
     viewer.classList.add("open");
   }
-  function closeViewer(){ viewer.classList.remove("open"); frame.src = "about:blank"; cur = -1; }
+  function closeViewer(){ viewer.classList.remove("open"); frame.src = "about:blank"; cur = -1; if (pendingRender) { pendingRender = false; render(); } }
 
   document.getElementById("vClose").addEventListener("click", closeViewer);
   document.getElementById("vPrev").addEventListener("click", () => openViewer(cur - 1));
