@@ -69,10 +69,14 @@
       <input id="q" type="search" placeholder="filter: RWY 25, TACAN, RNP…">
     </div>
   </div>
+  <div id="cfConnect" style="display:none;padding:8px 12px;background:var(--list);border-bottom:1px solid var(--edge)">
+    Airport charts come from <b>ChartFox</b>. Connect your own (free) ChartFox account to load them:
+    <a class="pill" href="/api/chartfox/login?back=/charts.html">CONNECT CHARTFOX</a>
+  </div>
   <div id="list"></div>
   <div class="foot">
     <div>Charts: <span id="totalCnt"></span></div>
-    <div id="cfCredit" style="display:none">Airport charts: ChartFox (chartfox.org) &bull; for flight simulation use only</div>
+    <div id="cfCredit" style="display:none">Airport charts: ChartFox (chartfox.org) &bull; for flight simulation use only &bull; <a href="/api/chartfox/logout?back=/charts.html" style="color:#9fd4f5">disconnect</a></div>
     <div>Keys in viewer: &larr; &rarr; = prev/next • Esc = close</div>
   </div>
 </div>
@@ -143,6 +147,7 @@
     CF[icao] = "loading";
     try {
       const r = await fetch("/api/chartfox?icao=" + icao);
+      if (r.status === 401 && (await r.json().catch(() => ({}))).error === "chartfox") { CF[icao] = { auth:true }; document.getElementById("cfConnect").style.display = ""; done(); return; }
       if (!r.ok) throw 0;
       const d = (await r.json()).data || {};
       const items = [];
@@ -204,7 +209,7 @@
         if (term) continue;
         const m = document.createElement("div");
         m.className = "nonemsg";
-        m.textContent = st === "loading" ? "Loading charts…" : "No charts available.";
+        m.textContent = st === "loading" ? "Loading charts…" : (st && st.auth ? "Connect ChartFox to see charts for this airport." : "No charts available.");
         sec.appendChild(m);
         listEl.appendChild(sec);
         continue;
