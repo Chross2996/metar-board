@@ -182,28 +182,41 @@
   #loaList button small{display:block;opacity:.7;font-size:10px}
   #loaFrame{width:100%;height:100%;border:0;background:#fff}
   @media (max-width:980px){.loab{grid-template-columns:1fr;grid-template-rows:200px 1fr}.loal{border-right:0;border-bottom:2px solid var(--edge)}}
-  /* airport charts popup (ChartFox) */
-  dialog#chx{width:96vw;height:94vh;max-width:none;max-height:none;padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
+  /* airport charts popup (ChartFox) - styled like the AIP chart tool of the tower */
+  dialog#chx{width:96vw;height:94vh;max-width:none;max-height:none;padding:0;border:2px solid var(--edge);background:#c5d6e8;color:#0b1d2b;box-shadow:0 20px 70px rgba(0,0,0,.5)}
   dialog#chx[open]{display:flex;flex-direction:column}
   dialog#chx::backdrop{background:rgba(0,30,60,.55)}
-  #chxList{flex:1;overflow:auto}
-  #chxList .g{background:var(--hdr);color:#06223a;font-weight:700;font-size:12px;padding:4px 8px;cursor:pointer;display:flex;justify-content:space-between;border-top:1px solid var(--edge);user-select:none}
-  #chxList .g small{font-weight:400;opacity:.7}
-  #chxList .s{font-size:10px;font-weight:700;letter-spacing:1px;color:#244a63;padding:5px 8px 2px;background:#dcecf5}
-  #chxList button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #8fb0c3;background:transparent;padding:5px 8px 5px 14px;font:12px var(--sans);color:var(--ink);cursor:pointer}
-  #chxList button:hover{background:#d3e9f5} #chxList button.sel{background:#0a5fb5;color:#fff}
-  #chxList button small{opacity:.7;font-size:10px;margin-left:6px}
-  #chxList .none{padding:6px 12px;font-size:12px;color:#244a63}
-  #chxList .conn{padding:10px;font-size:12px;background:#fff4d6;border-bottom:1px solid var(--edge)}
-  #chxBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:5px 10px;background:var(--hdr);border-bottom:1px solid var(--edge);font-size:12px;font-weight:700;color:#06223a;min-height:28px}
-  #chxBar .cr{font-weight:400;font-size:11px;color:#244a63;flex:1;text-align:right}
-  #chxFrame{flex:1;width:100%;border:0;background:#fff}
+  #chxTabs{display:flex;gap:3px;flex-wrap:wrap;align-items:center;padding:4px 6px;background:linear-gradient(#2f7fbf,#1c5f9a);border-bottom:2px solid var(--edge)}
+  #chxTabs button{font:700 11px var(--sans);padding:2px 9px;color:#fff;background:linear-gradient(#5fa6dc,#2f78b6);border:1px solid #0e3f6b;border-radius:2px;cursor:pointer}
+  #chxTabs button:hover{background:linear-gradient(#7bb8e6,#3d8bcb)} #chxTabs button.on{background:linear-gradient(#f7d3a4,#f0a860);color:#3a2000}
+  #chxTabs input{margin-left:auto;width:170px;font-size:11px;padding:2px 5px}
+  .chxb{flex:1;min-height:0;display:grid;grid-template-columns:230px minmax(0,1fr)}
+  #chxSide{display:flex;flex-direction:column;min-height:0;background:#d4e0ee;border-right:2px solid var(--edge)}
+  #chxHead{padding:8px 10px 4px}
+  #chxHead .t1{font:700 22px var(--sans);letter-spacing:.3px;color:#000;line-height:1.1}
+  #chxHead .t2{font:italic 16px var(--sans);color:#222;margin-left:2px}
+  #chxTo{margin:6px 10px 6px;padding:5px 6px;font:700 12px var(--sans);color:#000;background:linear-gradient(#fff,#d8dde3);border:1px solid #6b7b8c;border-radius:2px;cursor:pointer;text-align:center}
+  #chxBtns{flex:1;overflow:auto;padding:4px 10px 8px}
+  #chxBtns .gap{height:16px}
+  #chxBtns .chb{display:block;width:100%;margin:0 0 4px;padding:4px 6px;font:700 11px var(--sans);text-align:center;color:#06301f;background:linear-gradient(#52c4a0,#2fa57f);border:1px solid #1f7a5c;border-radius:2px;cursor:pointer;text-transform:uppercase}
+  #chxBtns .chb.gen{background:linear-gradient(#fff,#dfe8e2);color:#0b3a2a}
+  #chxBtns .chb:hover{filter:brightness(1.08)}
+  #chxBtns .chb.sel{background:linear-gradient(#fbd9b0,#f2ab68);border-color:#9a5a10;color:#3a2000}
+  #chxBtns .chb small{font-weight:400;opacity:.75;margin-left:4px}
+  #chxBtns .none{padding:6px 2px;font-size:12px;color:#244a63}
+  #chxBtns .conn{padding:8px;font-size:12px;background:#fff4d6;border:1px solid var(--edge);margin-bottom:8px}
+  .cxcr{padding:6px 10px;font-size:10px;color:#244a63;border-top:2px solid var(--edge);background:#c5d6e8}
+  .cxcr a{color:#0a4fa5}
+  #chxMain{display:flex;flex-direction:column;min-height:0;min-width:0;background:#7f8c95}
+  #chxBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:3px 8px;background:#e6edf4;border-bottom:1px solid #8aa0b3;font-size:12px;font-weight:700;color:#06223a;min-height:26px}
+  #chxBar .rb{padding:1px 8px;font-size:14px;line-height:18px}
   #chxView{flex:1;min-height:0;overflow:auto;background:#7f8c95;padding:8px;text-align:center}
   #chxView canvas{display:block;margin:0 auto 8px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.4)}
   #chxView .msg{color:#fff;padding:20px;font-size:13px}
-  #chxBar .rb{padding:1px 8px;font-size:14px;line-height:18px}
-  .cxcr{padding:6px 8px;font-size:10px;color:#244a63;border-top:2px solid var(--edge);background:#dcecf5}
-  .cxcr a{color:#0a4fa5}
+  #chxFrame{flex:1;width:100%;border:0;background:#fff}
+  #chxStatus{display:flex;justify-content:space-between;gap:10px;padding:3px 10px;background:linear-gradient(#2f7fbf,#1c5f9a);border-top:2px solid var(--edge);color:#fff;font:700 11px var(--mono)}
+  #chxStatus .cr{font-weight:400;opacity:.9;text-align:right}
+  @media (max-width:760px){.chxb{grid-template-columns:1fr;grid-template-rows:240px 1fr}}
   /* settings dialog */
   dialog#settings{width:min(780px,96vw);max-height:92vh;padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
   dialog#settings::backdrop{background:rgba(0,30,60,.55)}
@@ -307,14 +320,21 @@
 
 <dialog id="chx">
   <div class="dh"><span>AIRPORT CHARTS</span><div><a class="btn sm" href="charts.html" target="_blank" rel="noopener" title="Document charts (ET* airfields)">ET* DOC</a> <button class="btn sm" id="chxClose">✕</button></div></div>
-  <div class="loab">
-    <div class="loal"><input type="text" id="chxFilter" placeholder="Filter (e.g. RWY 23, ILS, SID)" autocomplete="off"><div id="chxList"></div>
-      <div class="cxcr">Charts provided by <a href="https://chartfox.org" target="_blank" rel="noopener">ChartFox</a> &bull; for flight simulation use only &bull; <a href="/api/chartfox/logout?back=/" id="chxOut">disconnect</a></div></div>
-    <div style="display:flex;flex-direction:column;min-height:0;min-width:0"><div id="chxBar"><span id="chxTitle">Select a chart</span>
-      <span id="chxCtl" hidden><button class="btn sm rb" id="chxRotL" title="Rotate left">&#8634;</button><button class="btn sm rb" id="chxRotR" title="Rotate right">&#8635;</button><button class="btn sm rb" id="chxZm" title="Zoom out">&minus;</button><button class="btn sm rb" id="chxZp" title="Zoom in">+</button><button class="btn sm rb" id="chxFit" title="Fit to window">FIT</button></span>
-      <span class="cr" id="chxCr"></span></div>
-      <div id="chxView"><div class="msg">Select a chart on the left.</div></div><iframe id="chxFrame" title="Chart" hidden></iframe></div>
+  <div id="chxTabs"><span id="chxTabBtns" style="display:contents"></span><input type="text" id="chxFilter" placeholder="Filter (RWY 23, ILS…)" autocomplete="off"></div>
+  <div class="chxb">
+    <div id="chxSide">
+      <div id="chxHead"><div class="t1" id="chxT1"></div><div class="t2" id="chxT2"></div></div>
+      <button id="chxTo"></button>
+      <div id="chxBtns"></div>
+      <div class="cxcr">Charts provided by <a href="https://chartfox.org" target="_blank" rel="noopener">ChartFox</a> &bull; for flight simulation use only &bull; <a href="/api/chartfox/logout?back=/" id="chxOut">disconnect</a></div>
+    </div>
+    <div id="chxMain">
+      <div id="chxBar"><span id="chxTitle">Select a chart</span>
+        <span id="chxCtl" hidden><button class="btn sm rb" id="chxRotL" title="Rotate left">&#8634;</button><button class="btn sm rb" id="chxRotR" title="Rotate right">&#8635;</button><button class="btn sm rb" id="chxZm" title="Zoom out">&minus;</button><button class="btn sm rb" id="chxZp" title="Zoom in">+</button><button class="btn sm rb" id="chxFit" title="Fit to window">FIT</button></span></div>
+      <div id="chxView"><div class="msg">Select a chart on the left.</div></div><iframe id="chxFrame" title="Chart" hidden></iframe>
+    </div>
   </div>
+  <div id="chxStatus"><span id="chxCode"></span><span class="cr" id="chxCr"></span></div>
 </dialog>
 
 <dialog id="loa">
@@ -2148,7 +2168,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
 
   /* ---- Airport charts popup: ChartFox via /api/chartfox (each visitor connects their own ChartFox account) ---- */
   const chx = $("chx");
-  const CX = { data: {}, open: {}, need: false, sel: "" };
+  const CX = { data: {}, need: false, sel: "", cur: "", page: "ARR" };
   const CX_ORDER = [3, 4, 5, 6, 7, 1, 2, 0, 99];
   const CX_NAME = { 3: "GROUND / AERODROME", 4: "SID", 5: "STAR", 6: "APPROACH", 7: "TRANSITION", 1: "GENERAL", 2: "TEXTUAL", 0: "OTHER", 99: "BRIEFING" };
   async function cxLoad(icao){
@@ -2165,37 +2185,55 @@ function extractRunwaysFromAtis(textLinesOrString) {
     } catch { CX.data[icao] = { items: [], err: true }; }
     cxRender();
   }
+  const CX_NUM = new Intl.Collator("en", { numeric: true });
+  const cxShort = (t) => t.replace(/\bRWY\s*/i, "").replace(/\s+/g, " ").trim();
+  function cxKind(c){        // approach families: ILS, RNP/RNAV, everything else
+    const t = c.title.toUpperCase();
+    return /\b(ILS|LOC|IGS|LLZ)\b/.test(t) ? 0 : /\b(RNP|RNAV|GNSS|GLS|LPV|LNAV|VNAV)\b/.test(t) ? 1 : 2;
+  }
+  function cxGroups(st, page){   // -> [[{items, gen}], ...] groups separated by a gap, in the order of the AIP tool
+    const by = (f) => (st.items || []).filter(f).sort((x, y) => CX_NUM.compare(x.title, y.title));
+    const gen = by(c => c.type === 3 || c.type === 1 || c.type === 2 || c.type === 99 || c.type === 0);
+    if (page === "DEP") return [{ items: gen, gen: true }, { items: by(c => c.type === 4) }, { items: by(c => c.type === 7) }];
+    const ap = by(c => c.type === 6);
+    return [{ items: gen, gen: true }, { items: by(c => c.type === 5) }, { items: ap.filter(c => cxKind(c) === 0) }, { items: ap.filter(c => cxKind(c) === 1) }, { items: ap.filter(c => cxKind(c) === 2) }];
+  }
   function cxRender(){
-    const box = $("chxList"), q = $("chxFilter").value.trim().toLowerCase(); box.innerHTML = "";
+    const sts = uniq((activeArea().stations || []).map(x => String(x).toUpperCase())), q = $("chxFilter").value.trim().toLowerCase();
+    if (!sts.includes(CX.cur)) CX.cur = sts[0] || "";
+    const tabs = $("chxTabBtns"); tabs.innerHTML = "";
+    for (const i of sts){
+      const b = document.createElement("button"); b.textContent = i; b.className = i === CX.cur ? "on" : "";
+      b.addEventListener("click", () => { CX.cur = i; CX.page = "ARR"; cxLoad(i); cxRender(); });
+      tabs.appendChild(b);
+    }
+    const icao = CX.cur, st = CX.data[icao], box = $("chxBtns"); box.innerHTML = "";
+    $("chxT1").textContent = icao ? "AIP - " + icao : "AIP";
+    $("chxT2").textContent = CX.page === "DEP" ? "Departure" : "Arrival";
+    $("chxTo").textContent = "To AIP-" + icao + "-" + (CX.page === "DEP" ? "Arrival" : "Departure");
+    $("chxTo").hidden = !icao;
     if (CX.need){
       const c = document.createElement("div"); c.className = "conn";
-      c.innerHTML = 'Airport charts come from <b>ChartFox</b>. Connect your own (free) ChartFox account once to load them: <a class="btn sm" href="/api/chartfox/login?back=/%3Fcharts%3D1">CONNECT CHARTFOX</a>';
+      c.innerHTML = 'Airport charts come from <b>ChartFox</b>. Connect your own (free) ChartFox account once: <a class="btn sm" href="/api/chartfox/login?back=/%3Fcharts%3D1">CONNECT CHARTFOX</a>';
       box.appendChild(c);
     }
-    const sts = uniq((activeArea().stations || []).map(x => String(x).toUpperCase()));
-    if (!sts.length){ box.insertAdjacentHTML("beforeend", '<div class="none">No airports in this area.</div>'); return; }
-    for (const icao of sts){
-      const st = CX.data[icao], open = q ? true : !!CX.open[icao];
-      const its = st && st.items ? st.items.filter(c => !q || (icao + " " + c.title + " " + c.rwy).toLowerCase().includes(q)) : [];
-      if (q && st && st.items && !its.length) continue;
-      const h = document.createElement("div"); h.className = "g";
-      h.innerHTML = '<span>' + (open ? "▾ " : "▸ ") + icao + '</span><small>' + (st && st.items ? its.length + " charts" : st ? "…" : "") + '</small>';
-      h.addEventListener("click", () => { CX.open[icao] = !CX.open[icao]; if (CX.open[icao]) cxLoad(icao); cxRender(); });
-      box.appendChild(h);
-      if (!open) continue;
-      if (q && !st) cxLoad(icao);
-      if (!st && CX.need){ box.insertAdjacentHTML("beforeend", '<div class="none">Connect ChartFox to load these charts.</div>'); continue; }
-      if (!st || st.loading){ box.insertAdjacentHTML("beforeend", '<div class="none">Loading…</div>'); continue; }
-      if (!its.length){ if (!q) box.insertAdjacentHTML("beforeend", '<div class="none">' + (st.err ? "Could not load charts." : "No charts available.") + '</div>'); continue; }
-      let last = null;
+    if (!icao){ box.insertAdjacentHTML("beforeend", '<div class="none">No airports in this area.</div>'); return; }
+    if (!st || st.loading){ if (!CX.need) box.insertAdjacentHTML("beforeend", '<div class="none">Loading…</div>'); return; }
+    if (!st.items.length){ box.insertAdjacentHTML("beforeend", '<div class="none">' + (st.err ? "Could not load charts." : "No charts available.") + '</div>'); return; }
+    let any = false, pendingGap = false;
+    for (const g of cxGroups(st, CX.page)){
+      const its = g.items.filter(c => !q || (icao + " " + c.title + " " + c.rwy).toLowerCase().includes(q));
+      if (!its.length) continue;
+      if (any) box.insertAdjacentHTML("beforeend", '<div class="gap"></div>');
+      any = true;
       for (const c of its){
-        if (c.type !== last){ const sh = document.createElement("div"); sh.className = "s"; sh.textContent = CX_NAME[c.type]; box.appendChild(sh); last = c.type; }
-        const b = document.createElement("button"); b.className = c.id === CX.sel ? "sel" : "";
-        b.textContent = c.title; if (c.rwy){ const sm = document.createElement("small"); sm.textContent = "RWY " + c.rwy; b.appendChild(sm); }
+        const b = document.createElement("button"); b.className = "chb" + (g.gen ? " gen" : "") + (c.id === CX.sel ? " sel" : "");
+        b.textContent = cxShort(c.title);
         b.addEventListener("click", () => cxShow(icao, c));
         box.appendChild(b);
       }
     }
+    if (!any) box.insertAdjacentHTML("beforeend", '<div class="none">' + (q ? "No match." : "Nothing on this page.") + '</div>');
   }
   /* chart viewer: pdf.js draws the page; pages that are drawn sideways/upside down are detected from the text direction and turned upright */
   const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
@@ -2296,19 +2334,21 @@ function extractRunwaysFromAtis(textLinesOrString) {
   let cxRz = null; window.addEventListener("resize", () => { clearTimeout(cxRz); cxRz = setTimeout(() => { if (chx.open) cxDraw(); }, 250); });
   function cxShow(icao, c){
     CX.sel = c.id; try { localStorage.setItem("chxSel", JSON.stringify({ icao, id: c.id, t: c.title })); } catch {}
-    $("chxTitle").textContent = icao + " — " + c.title; cxCreditTxt = "ChartFox • simulation use only"; delete $("chxCr").dataset.rot; cxCredit();
+    $("chxTitle").textContent = icao + " — " + c.title; $("chxCode").textContent = "AIP-" + icao + "-" + c.title.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, ""); cxCreditTxt = "ChartFox • simulation use only"; delete $("chxCr").dataset.rot; cxCredit();
     fetch("/api/chartfox?chart=" + c.id + "&meta=1").then(r => r.json()).then(m => { if (CX.sel === c.id && m && m.copyright){ cxCreditTxt = "ChartFox • " + m.copyright.replace(/&#169;/g, "©") + " • simulation use only"; cxCredit(); } }).catch(() => {});
     cxView(c.id); cxRender();
   }
   function cxOpen(){
     chx.showModal();
     const sts = uniq((activeArea().stations || []).map(x => String(x).toUpperCase()));
-    if (sts.length && !sts.some(i => CX.open[i])){ CX.open[sts[0]] = true; }
-    sts.filter(i => CX.open[i]).forEach(cxLoad); cxRender();
+    if (!sts.includes(CX.cur)) CX.cur = sts[0] || "";
+    if (CX.cur) cxLoad(CX.cur);
+    cxRender();
   }
   $("chartsBtn").addEventListener("click", cxOpen);
   $("chxClose").addEventListener("click", () => chx.close());
   $("chxFilter").addEventListener("input", cxRender);
+  $("chxTo").addEventListener("click", () => { CX.page = CX.page === "DEP" ? "ARR" : "DEP"; cxRender(); });
 
   /* ---- controls ---- */
   applyArea();
