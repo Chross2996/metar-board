@@ -2185,7 +2185,7 @@ function extractRunwaysFromAtis(textLinesOrString) {
     } catch { CX.data[icao] = { items: [], err: true }; }
     cxRender();
   }
-  const CX_TEXTY = /TABULAR|\bTABLES?\b|DESCRIPTION|CODING|WAYPOINT|COORDINATES|\bTEXT\b|\bLEGEND\b|\bNARRATIVE\b|\bPROCEDURE DATA\b/i;   // text/table pages are not charts
+  const CX_KEEP = /^\s*(RNP|RNAV|ILS|LOC|VOR|NDB|SID|STAR|AERODROME)\b/i;   // only charts whose name starts like this (SID/STAR type charts are kept too)
   const CX_NUM = new Intl.Collator("en", { numeric: true });
   const cxShort = (t) => t.replace(/\bRWY\s*/i, "").replace(/\s+/g, " ").trim();
   function cxKind(c){        // approach families: ILS, RNP/RNAV, everything else
@@ -2193,8 +2193,8 @@ function extractRunwaysFromAtis(textLinesOrString) {
     return /\b(ILS|LOC|IGS|LLZ)\b/.test(t) ? 0 : /\b(RNP|RNAV|GNSS|GLS|LPV|LNAV|VNAV)\b/.test(t) ? 1 : 2;
   }
   function cxGroups(st, page){   // -> [[{items, gen}], ...] groups separated by a gap, in the order of the AIP tool
-    const by = (f) => (st.items || []).filter(c => c.type !== 2 && !CX_TEXTY.test(c.title)).filter(f).sort((x, y) => CX_NUM.compare(x.title, y.title));
-    const gen = by(c => c.type === 3 || c.type === 1 || c.type === 99 || c.type === 0);
+    const by = (f) => (st.items || []).filter(c => CX_KEEP.test(c.title) || c.type === 4 || c.type === 5).filter(f).sort((x, y) => CX_NUM.compare(x.title, y.title));
+    const gen = by(c => /AERODROME|AIRPORT\s+CHART|FLUGPLATZ/i.test(c.title));   // top block: only the aerodrome charts
     if (page === "DEP") return [{ items: gen, gen: true }, { items: by(c => c.type === 4) }, { items: by(c => c.type === 7) }];
     const ap = by(c => c.type === 6);
     return [{ items: gen, gen: true }, { items: by(c => c.type === 5) }, { items: ap.filter(c => cxKind(c) === 0) }, { items: ap.filter(c => cxKind(c) === 1) }, { items: ap.filter(c => cxKind(c) === 2) }];
