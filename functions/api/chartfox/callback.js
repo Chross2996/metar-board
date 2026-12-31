@@ -3,8 +3,8 @@ import { cookies, exchange, tokenCookies, clearC } from "../../_lib/chartfox.js"
 export async function onRequestGet({ request, env }) {
   const url = new URL(request.url), c = cookies(request);
   let p = null; try { p = JSON.parse(c.cf_p || ""); } catch {}
-  const back = p && /^\/[A-Za-z0-9_./-]*$/.test(p.b || "") ? p.b : "/charts.html";
-  const fail = (why) => new Response(null, { status: 302, headers: { Location: back + "?chartfox=" + why, "Cache-Control": "no-store" } });
+  const back = p && /^\/[A-Za-z0-9_./?=&%-]*$/.test(p.b || "") ? p.b : "/charts.html";
+  const fail = (why) => new Response(null, { status: 302, headers: { Location: back + (back.includes("?") ? "&" : "?") + "chartfox=" + why, "Cache-Control": "no-store" } });
   if (url.searchParams.get("error")) return fail("denied");
   if (!p || !url.searchParams.get("code") || url.searchParams.get("state") !== p.s) return fail("state");
   const t = await exchange(env, url, url.searchParams.get("code"), p.v);

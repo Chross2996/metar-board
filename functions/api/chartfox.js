@@ -62,7 +62,12 @@ export async function onRequestGet({ request, env }) {
       if ((fr.status === 401 || fr.status === 403) && /(^|\.)chartfox\.org$/.test(new URL(target).hostname))
         fr = await fetch(target, { headers: { Authorization: "Bearer " + auth.token } });
       if (!fr.ok) return json({ error: "file " + fr.status }, 502, set);
-      const res = new Response(fr.body, { headers: { "Content-Type": fr.headers.get("Content-Type") || "application/pdf", "Content-Disposition": "inline", "Cache-Control": "private, no-store" } });
+      const ct = fr.headers.get("Content-Type") || "";
+      if (!/^(application\/pdf|image\/)/i.test(ct)) {            // never show an HTML page (e.g. the ChartFox website) inside the viewer
+        const link = /^https:\/\/chartfox\.org\//.test(c.view_url || "") ? c.view_url : null;
+        return new Response('<body style="font:14px sans-serif;padding:24px;color:#08233a">This chart has no file available through the ChartFox API.' + (link ? '<br><br><a target="_blank" rel="noopener" href="' + link + '">Open it on ChartFox</a>' : "") + "</body>", { headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "private, no-store" } });
+      }
+      const res = new Response(fr.body, { headers: { "Content-Type": ct, "Content-Disposition": "inline", "Cache-Control": "private, no-store" } });
       for (const s of set) res.headers.append("Set-Cookie", s);
       return res;
     }

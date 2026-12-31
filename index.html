@@ -182,6 +182,24 @@
   #loaList button small{display:block;opacity:.7;font-size:10px}
   #loaFrame{width:100%;height:100%;border:0;background:#fff}
   @media (max-width:980px){.loab{grid-template-columns:1fr;grid-template-rows:200px 1fr}.loal{border-right:0;border-bottom:2px solid var(--edge)}}
+  /* airport charts popup (ChartFox) */
+  dialog#chx{width:96vw;height:94vh;max-width:none;max-height:none;padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
+  dialog#chx[open]{display:flex;flex-direction:column}
+  dialog#chx::backdrop{background:rgba(0,30,60,.55)}
+  #chxList{flex:1;overflow:auto}
+  #chxList .g{background:var(--hdr);color:#06223a;font-weight:700;font-size:12px;padding:4px 8px;cursor:pointer;display:flex;justify-content:space-between;border-top:1px solid var(--edge);user-select:none}
+  #chxList .g small{font-weight:400;opacity:.7}
+  #chxList .s{font-size:10px;font-weight:700;letter-spacing:1px;color:#244a63;padding:5px 8px 2px;background:#dcecf5}
+  #chxList button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #8fb0c3;background:transparent;padding:5px 8px 5px 14px;font:12px var(--sans);color:var(--ink);cursor:pointer}
+  #chxList button:hover{background:#d3e9f5} #chxList button.sel{background:#0a5fb5;color:#fff}
+  #chxList button small{opacity:.7;font-size:10px;margin-left:6px}
+  #chxList .none{padding:6px 12px;font-size:12px;color:#244a63}
+  #chxList .conn{padding:10px;font-size:12px;background:#fff4d6;border-bottom:1px solid var(--edge)}
+  #chxBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:5px 10px;background:var(--hdr);border-bottom:1px solid var(--edge);font-size:12px;font-weight:700;color:#06223a;min-height:28px}
+  #chxBar .cr{font-weight:400;font-size:11px;color:#244a63;flex:1;text-align:right}
+  #chxFrame{flex:1;width:100%;border:0;background:#fff}
+  .cxcr{padding:6px 8px;font-size:10px;color:#244a63;border-top:2px solid var(--edge);background:#dcecf5}
+  .cxcr a{color:#0a4fa5}
   /* settings dialog */
   dialog#settings{width:min(780px,96vw);max-height:92vh;padding:0;border:2px solid var(--edge);background:var(--panel);color:var(--ink);box-shadow:0 20px 70px rgba(0,0,0,.5)}
   dialog#settings::backdrop{background:rgba(0,30,60,.55)}
@@ -232,7 +250,7 @@
   <div class="titlebar"><span>METAR and AD-Info</span><span id="areaTitle"></span></div>
 
   <div class="toolbar">
-    <a class="btn" id="chartsBtn" href="charts.html">CHARTS</a>
+    <button class="btn" id="chartsBtn">CHARTS</button>
     <button class="btn" id="loaBtn">LOA</button>
     <button class="btn" id="mlkBtn">METAR QL</button>
     <button class="btn" id="wxBtn">WX MAP</button>
@@ -280,6 +298,15 @@
   <div class="mlkb">
     <input type="text" id="mlkIn" maxlength="40" placeholder="Airport ICAO, e.g. EDDH (several: EDDH EDDM)" autocomplete="off" spellcheck="false">
     <div id="mlkOut"></div>
+  </div>
+</dialog>
+
+<dialog id="chx">
+  <div class="dh"><span>AIRPORT CHARTS</span><div><a class="btn sm" href="charts.html" target="_blank" rel="noopener" title="Document charts (ET* airfields)">ET* DOC</a> <button class="btn sm" id="chxClose">✕</button></div></div>
+  <div class="loab">
+    <div class="loal"><input type="text" id="chxFilter" placeholder="Filter (e.g. RWY 23, ILS, SID)" autocomplete="off"><div id="chxList"></div>
+      <div class="cxcr">Charts provided by <a href="https://chartfox.org" target="_blank" rel="noopener">ChartFox</a> &bull; for flight simulation use only &bull; <a href="/api/chartfox/logout?back=/" id="chxOut">disconnect</a></div></div>
+    <div style="display:flex;flex-direction:column;min-height:0;min-width:0"><div id="chxBar"><span id="chxTitle">Select a chart</span><span class="cr" id="chxCr"></span></div><iframe id="chxFrame" title="Chart"></iframe></div>
   </div>
 </dialog>
 
@@ -2112,10 +2139,79 @@ function extractRunwaysFromAtis(textLinesOrString) {
   $("loaFilter").addEventListener("input", () => loaDocs && loaRender());
   $("loaClose").addEventListener("click", () => loaDlg.close());
 
+  /* ---- Airport charts popup: ChartFox via /api/chartfox (each visitor connects their own ChartFox account) ---- */
+  const chx = $("chx");
+  const CX = { data: {}, open: {}, need: false, sel: "" };
+  const CX_ORDER = [3, 4, 5, 6, 7, 1, 2, 0, 99];
+  const CX_NAME = { 3: "GROUND / AERODROME", 4: "SID", 5: "STAR", 6: "APPROACH", 7: "TRANSITION", 1: "GENERAL", 2: "TEXTUAL", 0: "OTHER", 99: "BRIEFING" };
+  async function cxLoad(icao){
+    if (CX.data[icao]) return;
+    CX.data[icao] = { loading: true }; cxRender();
+    try {
+      const r = await fetch("/api/chartfox?icao=" + icao);
+      if (r.status === 401 && (await r.json().catch(() => ({}))).error === "chartfox"){ delete CX.data[icao]; CX.need = true; cxRender(); return; }
+      if (!r.ok) throw 0;
+      CX.need = false;
+      const d = (await r.json()).data || {}, items = [];
+      for (const t of CX_ORDER) for (const c of (d[t] || [])) items.push({ id: c.id, type: t, title: c.name + (c.code ? " (" + c.code + ")" : ""), rwy: (c.rwy || []).join(" ") });
+      CX.data[icao] = { items };
+    } catch { CX.data[icao] = { items: [], err: true }; }
+    cxRender();
+  }
+  function cxRender(){
+    const box = $("chxList"), q = $("chxFilter").value.trim().toLowerCase(); box.innerHTML = "";
+    if (CX.need){
+      const c = document.createElement("div"); c.className = "conn";
+      c.innerHTML = 'Airport charts come from <b>ChartFox</b>. Connect your own (free) ChartFox account once to load them: <a class="btn sm" href="/api/chartfox/login?back=/%3Fcharts%3D1">CONNECT CHARTFOX</a>';
+      box.appendChild(c);
+    }
+    const sts = uniq((activeArea().stations || []).map(x => String(x).toUpperCase()));
+    if (!sts.length){ box.insertAdjacentHTML("beforeend", '<div class="none">No airports in this area.</div>'); return; }
+    for (const icao of sts){
+      const st = CX.data[icao], open = q ? true : !!CX.open[icao];
+      const its = st && st.items ? st.items.filter(c => !q || (icao + " " + c.title + " " + c.rwy).toLowerCase().includes(q)) : [];
+      if (q && st && st.items && !its.length) continue;
+      const h = document.createElement("div"); h.className = "g";
+      h.innerHTML = '<span>' + (open ? "▾ " : "▸ ") + icao + '</span><small>' + (st && st.items ? its.length + " charts" : st ? "…" : "") + '</small>';
+      h.addEventListener("click", () => { CX.open[icao] = !CX.open[icao]; if (CX.open[icao]) cxLoad(icao); cxRender(); });
+      box.appendChild(h);
+      if (!open) continue;
+      if (q && !st) cxLoad(icao);
+      if (!st && CX.need){ box.insertAdjacentHTML("beforeend", '<div class="none">Connect ChartFox to load these charts.</div>'); continue; }
+      if (!st || st.loading){ box.insertAdjacentHTML("beforeend", '<div class="none">Loading…</div>'); continue; }
+      if (!its.length){ if (!q) box.insertAdjacentHTML("beforeend", '<div class="none">' + (st.err ? "Could not load charts." : "No charts available.") + '</div>'); continue; }
+      let last = null;
+      for (const c of its){
+        if (c.type !== last){ const sh = document.createElement("div"); sh.className = "s"; sh.textContent = CX_NAME[c.type]; box.appendChild(sh); last = c.type; }
+        const b = document.createElement("button"); b.className = c.id === CX.sel ? "sel" : "";
+        b.textContent = c.title; if (c.rwy){ const sm = document.createElement("small"); sm.textContent = "RWY " + c.rwy; b.appendChild(sm); }
+        b.addEventListener("click", () => cxShow(icao, c));
+        box.appendChild(b);
+      }
+    }
+  }
+  function cxShow(icao, c){
+    CX.sel = c.id; try { localStorage.setItem("chxSel", JSON.stringify({ icao, id: c.id, t: c.title })); } catch {}
+    $("chxTitle").textContent = icao + " — " + c.title; $("chxCr").textContent = "ChartFox • simulation use only";
+    $("chxFrame").src = "/api/chartfox?chart=" + c.id + "#view=FitH&navpanes=0";
+    fetch("/api/chartfox?chart=" + c.id + "&meta=1").then(r => r.json()).then(m => { if (CX.sel === c.id && m && m.copyright) $("chxCr").textContent = "ChartFox • " + m.copyright.replace(/&#169;/g, "©") + " • simulation use only"; }).catch(() => {});
+    cxRender();
+  }
+  function cxOpen(){
+    chx.showModal();
+    const sts = uniq((activeArea().stations || []).map(x => String(x).toUpperCase()));
+    if (sts.length && !sts.some(i => CX.open[i])){ CX.open[sts[0]] = true; }
+    sts.filter(i => CX.open[i]).forEach(cxLoad); cxRender();
+  }
+  $("chartsBtn").addEventListener("click", cxOpen);
+  $("chxClose").addEventListener("click", () => chx.close());
+  $("chxFilter").addEventListener("input", cxRender);
+
   /* ---- controls ---- */
   applyArea();
   refreshOnline();
   syncPull();
+  if (/[?&]charts=1\b/.test(location.search)){ try { history.replaceState(null, "", location.pathname); } catch {} cxOpen(); }   // back from the ChartFox sign-in
 </script>
 
 </body>
