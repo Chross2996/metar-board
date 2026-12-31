@@ -3,8 +3,8 @@
 export const API = "https://api.chartfox.org";
 export const CLIENT_ID = "01a2cd74-ce5e-77a9-998d-e973e99eba48";
 export const SCOPE = "airports:view charts:index charts:view charts:files";
-const A = (env) => env.CHARTFOX_AUTH_URL || "https://chartfox.org/oauth/authorize";
-const T = (env) => env.CHARTFOX_TOKEN_URL || "https://chartfox.org/oauth/token";
+const A = (env) => env.CHARTFOX_AUTH_URL || "https://api.chartfox.org/oauth/authorize";
+const T = (env) => env.CHARTFOX_TOKEN_URL || "https://api.chartfox.org/oauth/token";
 export const clientId = (env) => env.CHARTFOX_CLIENT_ID || CLIENT_ID;
 export const redirectUri = (url) => url.origin + "/api/chartfox/callback";
 
