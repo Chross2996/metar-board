@@ -198,6 +198,10 @@
   #chxBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:5px 10px;background:var(--hdr);border-bottom:1px solid var(--edge);font-size:12px;font-weight:700;color:#06223a;min-height:28px}
   #chxBar .cr{font-weight:400;font-size:11px;color:#244a63;flex:1;text-align:right}
   #chxFrame{flex:1;width:100%;border:0;background:#fff}
+  #chxView{flex:1;min-height:0;overflow:auto;background:#7f8c95;padding:8px;text-align:center}
+  #chxView canvas{display:block;margin:0 auto 8px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.4)}
+  #chxView .msg{color:#fff;padding:20px;font-size:13px}
+  #chxBar .rb{padding:1px 8px;font-size:14px;line-height:18px}
   .cxcr{padding:6px 8px;font-size:10px;color:#244a63;border-top:2px solid var(--edge);background:#dcecf5}
   .cxcr a{color:#0a4fa5}
   /* settings dialog */
@@ -306,7 +310,10 @@
   <div class="loab">
     <div class="loal"><input type="text" id="chxFilter" placeholder="Filter (e.g. RWY 23, ILS, SID)" autocomplete="off"><div id="chxList"></div>
       <div class="cxcr">Charts provided by <a href="https://chartfox.org" target="_blank" rel="noopener">ChartFox</a> &bull; for flight simulation use only &bull; <a href="/api/chartfox/logout?back=/" id="chxOut">disconnect</a></div></div>
-    <div style="display:flex;flex-direction:column;min-height:0;min-width:0"><div id="chxBar"><span id="chxTitle">Select a chart</span><span class="cr" id="chxCr"></span></div><iframe id="chxFrame" title="Chart"></iframe></div>
+    <div style="display:flex;flex-direction:column;min-height:0;min-width:0"><div id="chxBar"><span id="chxTitle">Select a chart</span>
+      <span id="chxCtl" hidden><button class="btn sm rb" id="chxRotL" title="Rotate left">&#8634;</button><button class="btn sm rb" id="chxRotR" title="Rotate right">&#8635;</button><button class="btn sm rb" id="chxZm" title="Zoom out">&minus;</button><button class="btn sm rb" id="chxZp" title="Zoom in">+</button><button class="btn sm rb" id="chxFit" title="Fit to window">FIT</button></span>
+      <span class="cr" id="chxCr"></span></div>
+      <div id="chxView"><div class="msg">Select a chart on the left.</div></div><iframe id="chxFrame" title="Chart" hidden></iframe></div>
   </div>
 </dialog>
 
@@ -2190,12 +2197,108 @@ function extractRunwaysFromAtis(textLinesOrString) {
       }
     }
   }
+  /* chart viewer: pdf.js draws the page; pages that are drawn sideways/upside down are detected from the text direction and turned upright */
+  const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+  let pdfReady = null;
+  function pdfLoad(){
+    return pdfReady || (pdfReady = (async () => {
+      try {
+        if (!window.pdfjsLib) await loadScript(PDFJS + "pdf.min.js");
+        const w = await (await fetch(PDFJS + "pdf.worker.min.js")).text();
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([w], { type: "text/javascript" }));
+        return window.pdfjsLib;
+      } catch (e){ pdfReady = null; throw e; }
+    })());
+  }
+  const V = { doc: null, img: null, auto: [], manual: 0, zoom: 1, id: "", seq: 0 };
+  let cxRots = {}; try { cxRots = JSON.parse(localStorage.getItem("chxRot") || "{}") || {}; } catch {}
+  async function cxAutoRot(page){      // 0/90/180/270 (clockwise) needed so that the text reads left to right
+    const lib = window.pdfjsLib, vp = page.getViewport({ scale: 1 }), tc = await page.getTextContent();
+    const w = [0, 0, 0, 0]; let n = 0;
+    for (const it of tc.items){
+      const len = (it.str || "").trim().length; if (!len) continue;
+      const m = lib.Util.transform(vp.transform, it.transform), ang = Math.atan2(m[1], m[0]) * 180 / Math.PI;
+      w[((Math.round(ang / 90) % 4) + 4) % 4] += len; n += len;
+    }
+    if (n < 15) return 0;
+    const best = w.indexOf(Math.max(...w));
+    return w[best] >= n * 0.5 ? (360 - best * 90) % 360 : 0;
+  }
+  async function cxDraw(){
+    const host = $("chxView"), seq = ++V.seq; if (!V.doc && !V.img) return;
+    const nodes = [], dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cw = Math.max(200, host.clientWidth - 16), ch = Math.max(200, host.clientHeight - 16);
+    const total = V.doc ? Math.min(V.doc.numPages, 8) : 1;
+    for (let i = 1; i <= total; i++){
+      if (seq !== V.seq) return;
+      const cv = document.createElement("canvas"), ctx = cv.getContext("2d");
+      if (V.doc){
+        const page = await V.doc.getPage(i);
+        const rot = (page.rotate + (V.auto[i - 1] || 0) + V.manual + 720) % 360;
+        const v0 = page.getViewport({ scale: 1, rotation: rot });
+        const fit = total === 1 ? Math.min(cw / v0.width, ch / v0.height) : cw / v0.width;
+        const vp = page.getViewport({ scale: fit * V.zoom * dpr, rotation: rot });
+        cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+        cv.style.width = Math.round(vp.width / dpr) + "px"; cv.style.height = Math.round(vp.height / dpr) + "px";
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      } else {
+        const im = V.img, r = ((V.manual % 360) + 360) % 360, sw = r % 180 ? im.naturalHeight : im.naturalWidth, sh = r % 180 ? im.naturalWidth : im.naturalHeight;
+        const sc = Math.min(cw / sw, ch / sh) * V.zoom * dpr;
+        cv.width = Math.round(sw * sc); cv.height = Math.round(sh * sc);
+        cv.style.width = Math.round(cv.width / dpr) + "px"; cv.style.height = Math.round(cv.height / dpr) + "px";
+        ctx.translate(cv.width / 2, cv.height / 2); ctx.rotate(r * Math.PI / 180);
+        ctx.drawImage(im, -im.naturalWidth * sc / 2, -im.naturalHeight * sc / 2, im.naturalWidth * sc, im.naturalHeight * sc);
+      }
+      nodes.push(cv);
+    }
+    if (seq !== V.seq) return;
+    host.replaceChildren(...nodes);
+  }
+  async function cxView(id){
+    const host = $("chxView"), fr = $("chxFrame"), seq = ++V.seq;
+    V.doc = null; V.img = null; V.auto = []; V.zoom = 1; V.id = id; V.manual = cxRots[id] || 0;
+    fr.hidden = true; host.hidden = false; $("chxCtl").hidden = true;
+    host.innerHTML = '<div class="msg">Loading chart…</div>';
+    try {
+      const r = await fetch("/api/chartfox?chart=" + id);
+      if (seq !== V.seq) return;
+      if (r.status === 401){ host.innerHTML = '<div class="msg">Connect ChartFox first (left).</div>'; CX.need = true; cxRender(); return; }
+      const ct = r.headers.get("Content-Type") || "";
+      if (!r.ok) throw 0;
+      if (/^text\/html/i.test(ct)){ host.hidden = true; fr.hidden = false; fr.srcdoc = await r.text(); return; }
+      if (/^image\//i.test(ct)){
+        const url = URL.createObjectURL(await r.blob());
+        V.img = await new Promise((ok, bad) => { const im = new Image(); im.onload = () => ok(im); im.onerror = bad; im.src = url; });
+      } else {
+        const buf = await r.arrayBuffer(), lib = await pdfLoad();
+        if (seq !== V.seq) return;
+        V.doc = await lib.getDocument({ data: buf }).promise;
+        if (!(id in cxRots)){                                       // nothing turned by hand yet: straighten automatically
+          for (let i = 1; i <= Math.min(V.doc.numPages, 8); i++) V.auto.push(await cxAutoRot(await V.doc.getPage(i)));
+        }
+      }
+      if (seq !== V.seq) return;
+      $("chxCtl").hidden = false;
+      const a = V.auto.find(x => x);
+      if (a) $("chxCr").dataset.rot = "auto-rotated " + a + "°"; else delete $("chxCr").dataset.rot;
+      cxCredit();
+      await cxDraw();
+    } catch { if (seq === V.seq) host.innerHTML = '<div class="msg">Could not load this chart.</div>'; }
+  }
+  let cxCreditTxt = "ChartFox • simulation use only";
+  const cxCredit = () => { $("chxCr").textContent = cxCreditTxt + ($("chxCr").dataset.rot ? " • " + $("chxCr").dataset.rot : ""); };
+  function cxManual(d){ V.manual = (V.manual + (V.auto[0] || 0) + d + 720) % 360; cxRots[V.id] = V.manual; try { localStorage.setItem("chxRot", JSON.stringify(cxRots)); } catch {} V.auto = V.auto.map(() => 0); delete $("chxCr").dataset.rot; cxCredit(); cxDraw(); }
+  $("chxRotL").addEventListener("click", () => cxManual(-90));
+  $("chxRotR").addEventListener("click", () => cxManual(90));
+  $("chxZp").addEventListener("click", () => { V.zoom = Math.min(V.zoom * 1.25, 6); cxDraw(); });
+  $("chxZm").addEventListener("click", () => { V.zoom = Math.max(V.zoom / 1.25, .4); cxDraw(); });
+  $("chxFit").addEventListener("click", () => { V.zoom = 1; cxDraw(); });
+  let cxRz = null; window.addEventListener("resize", () => { clearTimeout(cxRz); cxRz = setTimeout(() => { if (chx.open) cxDraw(); }, 250); });
   function cxShow(icao, c){
     CX.sel = c.id; try { localStorage.setItem("chxSel", JSON.stringify({ icao, id: c.id, t: c.title })); } catch {}
-    $("chxTitle").textContent = icao + " — " + c.title; $("chxCr").textContent = "ChartFox • simulation use only";
-    $("chxFrame").src = "/api/chartfox?chart=" + c.id + "#view=FitH&navpanes=0";
-    fetch("/api/chartfox?chart=" + c.id + "&meta=1").then(r => r.json()).then(m => { if (CX.sel === c.id && m && m.copyright) $("chxCr").textContent = "ChartFox • " + m.copyright.replace(/&#169;/g, "©") + " • simulation use only"; }).catch(() => {});
-    cxRender();
+    $("chxTitle").textContent = icao + " — " + c.title; cxCreditTxt = "ChartFox • simulation use only"; delete $("chxCr").dataset.rot; cxCredit();
+    fetch("/api/chartfox?chart=" + c.id + "&meta=1").then(r => r.json()).then(m => { if (CX.sel === c.id && m && m.copyright){ cxCreditTxt = "ChartFox • " + m.copyright.replace(/&#169;/g, "©") + " • simulation use only"; cxCredit(); } }).catch(() => {});
+    cxView(c.id); cxRender();
   }
   function cxOpen(){
     chx.showModal();
